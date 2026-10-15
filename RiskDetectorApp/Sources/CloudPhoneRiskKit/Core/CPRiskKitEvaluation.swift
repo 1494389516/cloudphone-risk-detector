@@ -103,7 +103,7 @@ extension CPRiskKit {
                 id: "remote_config_stale",
                 category: "config",
                 score: 0,
-                evidence: ["age_seconds": "\(Int(provider.configAge))"],
+                evidence: ["age_seconds": provider.configAgeSecondsForDiagnostics],
                 state: .soft(confidence: 0.3),
                 layer: 4,
                 weightHint: 10
