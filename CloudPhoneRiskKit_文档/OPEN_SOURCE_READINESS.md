@@ -23,7 +23,7 @@
 ## 2. 三分钟验证
 
 > ⚠️ 历史记录：下文 `swift test` 命令与“1041 tests”基线结果为测试移除前（2026-10-04 之前）的记录，
-> 测试已移除、CI 不跑测试，不可复现。当前可运行的检查见 `contracts/README.md`（生成契约检查、架构门禁）。
+> 原测试套件已移除，不可复现；CI 目前只跑报告存储和风险评分测试。当前可运行的检查见 `contracts/README.md`（生成契约检查、架构门禁）。
 
 在仓库根目录执行（历史记录，已不可复现）：
 
@@ -161,7 +161,7 @@ CPRiskKitObjCBridge *bridge = [[CPRiskKitObjCBridge alloc] init];
 - [ ] 检查 `CloudPhoneRiskKit_文档/INTEGRATION_GUIDE.md` 中示例 GitHub URL、版本号、Release 地址是否为真实发布地址。
 - [ ] 提供最小 Demo App 运行截图或录屏，展示 start/evaluate/report 三步。
 - [ ] 在 README 中保留“检测结果是风险信号，不是绝对防护”的边界声明。
-- [ ] 提供 CI badge 或最少提供最近一次检查摘要（注意：测试已移除，CI 不跑测试；摘要应为生成契约/架构门禁等现存检查，而非测试通过数）。
+- [ ] 提供 CI badge 或最少提供最近一次检查摘要（注意：CI 只跑报告存储和风险评分测试；摘要应写明测试范围，并列出生成契约/架构门禁等检查）。
 - [ ] 明确 App Store Safe / Enhanced / Research / Armored Release 四种模式的默认开关。
 
 ### 推荐

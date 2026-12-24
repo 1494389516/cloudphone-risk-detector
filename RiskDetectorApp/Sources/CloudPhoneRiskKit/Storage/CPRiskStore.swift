@@ -14,6 +14,36 @@ public enum CPRiskReportFile {
         let pattern = #"^risk-(?:[0-9]+|\#(timestamp))(?:-\#(uuid))?\.(?:bin|json)\z"#
         return name.range(of: pattern, options: .regularExpression) != nil
     }
+
+    static func enforceRetention(in dir: URL, maxFiles: Int) throws {
+        guard maxFiles > 0 else { return }
+        let fm = FileManager.default
+        let items = try fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ).filter { url in
+            guard isReport(url.lastPathComponent) else { return false }
+            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }
+        let sorted = try items.sorted { a, b in
+            let ad = (try a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let bd = (try b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return ad < bd
+        }
+        if sorted.count <= maxFiles { return }
+        for url in sorted.prefix(sorted.count - maxFiles) {
+            do {
+                try fm.removeItem(at: url)
+                let summary = url.appendingPathExtension("meta.json")
+                if (try? summary.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                    try fm.removeItem(at: summary)
+                }
+            } catch {
+                Logger.log("store.retention: failed to remove \(url.lastPathComponent) error=\(error.localizedDescription)")
+            }
+        }
+    }
 }
 
 #if os(iOS)
@@ -60,7 +90,7 @@ public final class CPRiskStore: NSObject {
 
             try data.write(to: url, options: [.atomic])
             try applyFileProtection(url: url)
-            try enforceRetention(in: base, maxFiles: maxFiles)
+            try CPRiskReportFile.enforceRetention(in: base, maxFiles: maxFiles)
 
             #if DEBUG
             Logger.log("store.save: path=\(url.path) bytes=\(data.count) encrypted=\(encrypted)")
@@ -116,36 +146,6 @@ public final class CPRiskStore: NSObject {
 
     private func applyFileProtection(url: URL) throws {
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
-    }
-
-    private func enforceRetention(in dir: URL, maxFiles: Int) throws {
-        guard maxFiles > 0 else { return }
-        let fm = FileManager.default
-        let items = try fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ).filter { url in
-            guard CPRiskReportFile.isReport(url.lastPathComponent) else { return false }
-            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-        }
-        let sorted = try items.sorted { a, b in
-            let ad = (try a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let bd = (try b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return ad < bd
-        }
-        if sorted.count <= maxFiles { return }
-        for url in sorted.prefix(sorted.count - maxFiles) {
-            do {
-                try fm.removeItem(at: url)
-                let summary = url.appendingPathExtension("meta.json")
-                if (try? summary.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
-                    try fm.removeItem(at: summary)
-                }
-            } catch {
-                Logger.log("store.retention: failed to remove \(url.lastPathComponent) error=\(error.localizedDescription)")
-            }
-        }
     }
 }
 #endif

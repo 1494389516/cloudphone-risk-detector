@@ -133,5 +133,13 @@ let package = Package(
             dependencies: ["CloudPhoneRiskKit"],
             swiftSettings: protectedReleaseSwiftSettings
         ),
+        .testTarget(
+            name: "CloudPhoneRiskKitTests",
+            dependencies: ["CloudPhoneRiskKit"]
+        ),
+        .testTarget(
+            name: "CloudPhoneRiskAppCoreTests",
+            dependencies: ["CloudPhoneRiskAppCore", "CloudPhoneRiskKit"]
+        ),
     ]
 )

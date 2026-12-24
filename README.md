@@ -19,7 +19,7 @@
 
 > ⚠️ 注意：Pass 13（VMProtector / VM 保护）在当前 CLI 中已被禁用，不计入可交付的安全承诺；可交付的加固为 Pass 1–12（或 appstore-safe profile）。不要把“13 Pass”理解为 13 道加固全部可用。
 
-> 🆕 **9.0 已发布**：签名域闭合（v3）、白盒密钥链重建、检测链 HMAC 证明、壳审计收口。含 Breaking 变更（服务端须拒绝旧签名上报），完整清单见 [`CloudPhoneRiskKit_文档/CHANGELOG.md`](CloudPhoneRiskKit_文档/CHANGELOG.md) 的 9.0 条目。另请注意：测试套件已移除，CI 只做编译 + 契约检查，不跑回归测试。
+> 🆕 **9.0 已发布**：签名域闭合（v3）、白盒密钥链重建、检测链 HMAC 证明、壳审计收口。含 Breaking 变更（服务端须拒绝旧签名上报），完整清单见 [`CloudPhoneRiskKit_文档/CHANGELOG.md`](CloudPhoneRiskKit_文档/CHANGELOG.md) 的 9.0 条目。另请注意：CI 只做编译、契约检查，以及报告存储和风险评分的回归测试，不覆盖加固链路和真机检测效果。
 
 ---
 
@@ -471,7 +471,7 @@ cd RiskDetectorApp && xcodebuild \
 
 ## 验证范围
 
-本仓库已按维护者要求移除全部测试文件、专用样例与测试 target。CI 仅执行 SDK／加固工具编译、Xcode 工程解析及生成契约一致性检查，不再执行自动化回归测试。历史版本中的测试统计不代表当前覆盖范围。
+原有测试套件已移除，目前仅恢复报告存储和风险评分的回归测试（`swift test --package-path RiskDetectorApp`）。CI 执行这些测试、SDK／加固工具编译、Xcode 工程构建及生成契约一致性检查；加固变换、运行时解密、VM 路径和真机检测准确性不在测试范围内。历史版本中的测试统计不代表当前覆盖范围。
 
 ---
 

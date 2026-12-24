@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > 版本真相：当前代码 `Version.current` = **9.0.0**（`RiskDetectorApp/Sources/CloudPhoneRiskKit/Risk/RiskReport.swift`）。
-> 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；现状态为测试已移除、CI 不跑测试。
+> 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；原测试套件已移除，之后仅恢复了报告存储和风险评分的回归测试。
 
 ## [Unreleased]
 
