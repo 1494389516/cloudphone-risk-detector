@@ -125,36 +125,32 @@
 
 ## 架构总览
 
+```mermaid
+flowchart TB
+    App["业务 App / 示例 App"] --> Kit
+    subgraph SDK["CloudPhoneRiskKit（Swift SDK）"]
+        Kit["CPRiskKit 主入口<br/>生命周期 · 评估 · 上报"]
+        JB["越狱检测<br/>11 个 Detector"]
+        AT["反篡改与抗绕过<br/>Hook · 注入 · 完整性"]
+        PV["环境与硬件<br/>GPU · DRM · 电池"]
+        BH["行为与网络<br/>触摸 · 运动 · VPN"]
+        SV["服务端聚合信号<br/>IP · 机房 · 风险标签"]
+        Engine["RiskDetectionEngine<br/>场景策略 · 组合规则 · 决策树"]
+        Report["CPRiskReport<br/>分数 · 等级 · 信号"]
+        Store["本地加密存储<br/>历史报告"]
+        Envelope["ReportEnvelope<br/>签名信封"]
+        Kit --> JB & AT & PV & BH & SV
+        JB & AT & PV & BH & SV --> Engine
+        Engine --> Report
+        Report --> Store
+        Report --> Envelope
+    end
+    Armor["cprisk-armor<br/>编译后加固 CLI"] -. "加固二进制" .-> Core["CRiskCore（C 运行时）<br/>完整性校验 · 反调试"]
+    Core -. "签名材料" .-> Envelope
+    Envelope --> Server["业务服务端<br/>验签 · 业务决策"]
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Layer 0 · cprisk-armor  (ABI v3 · 13 Pass · White-Box PRF 9域)   │
-│  字符串加密 │ Metadata 抹除 │ 数据段加密 │ 完整性锚点 │ 结构混淆    │
-│  符号混淆 │ Runtime Gate │ 指令替换 │ CFF 编排 │ 导入表/Header 加密  │
-│  __TEXT 页级加密 │ VMProtector (M3 · 自定义字节码解释器)            │
-│  白盒 PRF (160 KB S-box · 强扩散) │ 反重打包 TeamID/签名链          │
-├─────────────────────────────────────────────────────────────────────┤
-│  Layer 1 · 端侧决策引擎        RiskDetectionEngine                 │
-│  场景策略 ─ 决策树 ─ 组合规则 ─ 盲挑战 ─ HMAC v2a 签名             │
-│  安全地板强制 · 关键信号权重下限 · 超时 fail-closed · 三态熔断器     │
-├───────────┬───────────────┬────────────┬────────────────────────────┤
-│ 硬件指纹   │  一致性 & 对抗  │  行为熵     │  服务端聚合                │
-├───────────┼───────────────┼────────────┼────────────────────────────┤
-│ GPU 渲染   │ PLT/GOT       │ 触摸熵      │ 公网 IP / ASN             │
-│ DRM 等级   │ RWX 内存扫描   │ 传感器熵    │ 机房属性                  │
-│ 电池物理熵  │ ObjC Swizzle  │ 电压方差    │ IP 设备聚合度             │
-│ Board ID  │ DYLD Interpose │ 时序模式    │ 图特征反哺                │
-│ 设备型号   │ SVC 双路校验   │ 耦合分析    │ 风险标签                  │
-│ 指纹突变   │ 代码段哈希     │ 行为充足性   │ 黑名单                   │
-│ MIE 姿态   │ 线程枚举异常   │ 传感器回放   │                          │
-│           │ 异常端口劫持   │            │                           │
-│           │ V8 堆 / Socket │            │                          │
-│           │ 时序侧信道     │            │                           │
-│           │ ptrace 防附加  │            │                           │
-│           │ 多路径一致性   │            │                           │
-│           │ 内核 Hook 侧信道│           │                           │
-│           │ SDK 自校验     │            │                           │
-└───────────┴───────────────┴────────────┴────────────────────────────┘
-```
+
+> 签名版本：`CollectorClient` 上报流程签发 v3；`buildSecureReportEnvelope` 系列接口（含 `WithAttestation`）目前仍签发 v2a，armor 不可用且未强制要求时降级为 v2d。服务端拒绝旧签名前，须先将这些接口切换到 v3，否则其上报会被拒绝。
 
 ### 信号分类与权重
 
@@ -188,30 +184,25 @@
 
 ## 壳保护工作流
 
+```mermaid
+flowchart TB
+    Src["源码"] -->|swift build| Lib["SDK 静态库"] -->|Link| Bin["App 二进制"] --> CLI
+    subgraph CLI["cprisk-armor（ABI v3，按执行顺序）"]
+        direction TB
+        A["代码与元数据<br/>1 字符串加密 → 2 元数据抹除 → 8 指令替换<br/>→ 7 反调试注入 → 9 控制流编排 → 10 导入表加密"]
+        B["完整性与数据<br/>4 完整性锚点 → 3 数据段加密 → 5 结构混淆"]
+        C["收尾<br/>12 代码段页级加密 → 6 符号混淆 → 11 Header 加密"]
+        V["13 VMProtector<br/>已禁用，CLI 拒绝执行"]
+        A --> B --> C
+        A -.- V
+    end
+    CLI --> Out["加固后的二进制"] --> RT["CRiskCore 运行时<br/>验证 · 解密 · 完整性校验 · Anti-Dump"]
+    RT --> Mat["派生 armor 签名材料"]
+    classDef off fill:#eee,stroke:#999,color:#666,stroke-dasharray:5 5
+    class V off
 ```
-源码 ──swift build──▶ SDK (library.static) ──Link──▶ App 二进制
-                                                        │
-                     cprisk-armor CLI  ◀────────────────┘
-                     (13 Pass · ABI v3 · CPRISK_ARMOR_KEY)
-                     ┌─ Pass  1  StringEncryptor         白盒 PRF + HMAC + nonce
-                     ├─ Pass  2  MetadataScrubber        元数据抹除
-                     ├─ Pass  8  InstructionSubstitution  1:1 等长语义等价替换
-                     ├─ Pass  4  IntegrityAnchor          HMAC 锚点 + 白盒 9域
-                     ├─ Pass  3  DataSegmentEncryptor     白盒 PRF + HMAC + nonce
-                     ├─ Pass  5  StructureObfuscator      假 Section + 随机布局
-                     ├─ Pass  7  AntiDebugInjector        __cpr_adbg7 注入计划
-                     ├─ Pass  6  SymbolStripper           nlist 符号混淆
-                     ├─ Pass 10  ImportEncryptor          导入表加密 + HMAC
-                     ├─ Pass 11  HeaderEncryptor          Mach-O header 加密
-                     ├─ Pass 12  TextSegmentEncryptor     __TEXT 页级加密
-                     └─ Pass 13  VMProtector              ARM64→VM 字节码虚拟化
-                                    │
-                     xcrun strip ◀──┘  → App 二进制 (IDA: sub_XXXX)
-                                    │
-                     运行时 CRiskCore ◀─┘
-                     白盒 PRF/HMAC 验证 → 解密 + 完整性校验 + Anti-Dump + VM 解释执行
-                     白盒派生 armor material → ReportEnvelope v2a 签名
-```
+
+> 不要使用 `--all`：它包含已禁用的 Pass 13，CLI 会直接报错退出。请显式选择 Pass 1–12。
 
 ### 渗透式毒化
 
@@ -344,7 +335,7 @@ SDK 提供标准化的服务端对接规范：
 .
 ├── cprisk-armor/                              # 编译后壳工具链 (SPM CLI · 源代码)
 │   ├── Sources/
-│   │   ├── cprisk-armor/                       # CLI 入口 (13 Pass 编排)
+│   │   ├── cprisk-armor/                       # CLI 入口 (Pass 编排，Pass 13 已禁用)
 │   │   ├── MachOKit/                           # Mach-O 读写 + ABI + WhiteBox
 │   │   ├── StringEncryptor/                    # Pass 1
 │   │   ├── MetadataScrubber/                   # Pass 2
@@ -358,12 +349,12 @@ SDK 提供标准化的服务端对接规范：
 │   │   ├── ImportEncryptor/                    # Pass 10
 │   │   ├── HeaderEncryptor/                    # Pass 11
 │   │   ├── TextSegmentEncryptor/               # Pass 12
-│   │   └── VMProtector/                        # Pass 13
+│   │   └── VMProtector/                        # Pass 13（已禁用）
 │
 ├── RiskDetectorApp/
 │   ├── App/                                    # SwiftUI 示例应用
 │   ├── Sources/
-│   │   ├── CRiskCore/                          # C 自保护核心 (38 .c · 16 .h)
+│   │   ├── CRiskCore/                          # C 自保护核心 (56 .c · 24 个公开头文件)
 │   │   │   ├── cprisk_integrity.c              # 主初始化 + 完整性校验
 │   │   │   ├── cprisk_whitebox.c               # 白盒 PRF 引擎
 │   │   │   ├── cprisk_vm_interpreter.c         # VM 运行时解释器
@@ -372,10 +363,10 @@ SDK 提供标准化的服务端对接规范：
 │   │   │   ├── cprisk_memory_guard.c           # Anti-Dump
 │   │   │   ├── cprisk_mte_guard.c              # MIE/MTE 姿态
 │   │   │   ├── direct_syscall.c                # SVC #0x80 直调
-│   │   │   └── include/ (16 headers)
+│   │   │   └── include/ (24 headers)
 │   │   ├── CloudPhoneRiskAppCore/              # 应用层编排
 │   │   └── CloudPhoneRiskKit/                  # SDK 主体 (209 Swift 文件)
-│   │       ├── Core/                            # 主入口 + 6 extension + IsolationContext
+│   │       ├── Core/                            # 主入口 extension + IsolationContext
 │   │       ├── Config/                          # 远程配置 + TenantKeyManager
 │   │       ├── Detection/
 │   │       │   ├── AntiTampering/ (42 个文件，含探针/辅助)  # 反篡改检测器
@@ -384,12 +375,16 @@ SDK 提供标准化的服务端对接规范：
 │   │       ├── Jailbreak/Detectors/ (11)        # 越狱检测器
 │   │       ├── Providers/ (19)                  # 信号 Provider
 │   │       ├── LocalAssessment/                 # 端侧评估 + 场景策略（服务端负责业务决策）
-│   │       ├── Risk/                            # 报告封装 + v2a 签名
+│   │       ├── Risk/                            # 报告封装 + 签名（v3 / 旧版 v2a、v2d）
 │   │       ├── Internal/CFF/                    # 源码级控制流平坦化
 │   │       ├── ObjCBridge/                      # Objective-C 桥接层
 │   │       ├── Storage/                         # AES-GCM 加密存储
 │   │       ├── TrustChain/                      # 端侧信任根链
 │   │       └── Util/                            # SVC 直调 / 混淆 / 加密
+│   └── Tests/                                  # 报告存储 + 风险评分回归测试
+│
+├── contracts/                                  # 端云协议定义 + 生成与架构检查脚本
+├── experiments/                                # VM 与指令保护实验
 │
 ├── CloudPhoneRiskKit_文档/                      # 统一文档中心 (20 个文件：18 份 Markdown + api/ 下 2 个协议文件)
 │   ├── CloudPhoneRiskKit_使用说明.md
