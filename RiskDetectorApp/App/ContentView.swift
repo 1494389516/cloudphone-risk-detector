@@ -124,7 +124,7 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("全部删除") { history.deleteAll() }
-                        .disabled(history.items.isEmpty)
+                        .disabled(history.items.isEmpty && !history.hasOrphanedSummaries)
                 }
             }
             .onAppear { history.reload() }

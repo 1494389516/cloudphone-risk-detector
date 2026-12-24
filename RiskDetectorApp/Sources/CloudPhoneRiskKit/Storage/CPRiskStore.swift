@@ -1,6 +1,22 @@
-#if os(iOS)
 import Foundation
 
+/// Shared by the SDK writer, retention policy and app history.
+public enum CPRiskReportFile {
+    public static func filename(encrypted: Bool) -> String {
+        let suffix = encrypted ? "bin" : "json"
+        return "risk-\(ISO8601.nowString())-\(UUID().uuidString).\(suffix)"
+    }
+
+    public static func isReport(_ name: String) -> Bool {
+        // Accept previous timestamp-only names as well as the new UUID suffix.
+        let timestamp = #"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z"#
+        let uuid = #"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"#
+        let pattern = #"^risk-(?:[0-9]+|\#(timestamp))(?:-\#(uuid))?\.(?:bin|json)\z"#
+        return name.range(of: pattern, options: .regularExpression) != nil
+    }
+}
+
+#if os(iOS)
 @objc(CPR_RiskStore)
 public final class CPRiskStore: NSObject {
     @objc public static let shared = CPRiskStore()
@@ -31,11 +47,12 @@ public final class CPRiskStore: NSObject {
             let base = try directoryURL()
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-            let filename = "risk-\(ISO8601.nowString()).\(encryptionEnabled ? "bin" : "json")"
+            let encrypted = encryptionEnabled
+            let filename = CPRiskReportFile.filename(encrypted: encrypted)
             let url = base.appendingPathComponent(filename)
 
             let data: Data
-            if encryptionEnabled {
+            if encrypted {
                 data = try report.encryptedData()
             } else {
                 data = report.unencryptedPayloadData(prettyPrinted: true)
@@ -46,7 +63,7 @@ public final class CPRiskStore: NSObject {
             try enforceRetention(in: base, maxFiles: maxFiles)
 
             #if DEBUG
-            Logger.log("store.save: path=\(url.path) bytes=\(data.count) encrypted=\(encryptionEnabled)")
+            Logger.log("store.save: path=\(url.path) bytes=\(data.count) encrypted=\(encrypted)")
             #endif
             return url.path
         } catch let e as NSError {
@@ -109,9 +126,7 @@ public final class CPRiskStore: NSObject {
             includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
         ).filter { url in
-            let name = url.lastPathComponent
-            guard name.hasPrefix("risk-"), !name.hasSuffix(".meta.json"),
-                  ["bin", "json"].contains(url.pathExtension) else { return false }
+            guard CPRiskReportFile.isReport(url.lastPathComponent) else { return false }
             return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
         }
         let sorted = try items.sorted { a, b in
