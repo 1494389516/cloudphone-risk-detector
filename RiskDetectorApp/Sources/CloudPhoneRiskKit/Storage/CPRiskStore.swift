@@ -89,7 +89,7 @@ public final class CPRiskStore: NSObject {
         }
     }
 
-    private func directoryURL() throws -> URL {
+    public func directoryURL() throws -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         guard let base else {
             throw NSError(domain: "CloudPhoneRiskKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "applicationSupportDirectory unavailable"])
@@ -106,9 +106,14 @@ public final class CPRiskStore: NSObject {
         let fm = FileManager.default
         let items = try fm.contentsOfDirectory(
             at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey],
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
-        )
+        ).filter { url in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("risk-"), !name.hasSuffix(".meta.json"),
+                  ["bin", "json"].contains(url.pathExtension) else { return false }
+            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }
         let sorted = try items.sorted { a, b in
             let ad = (try a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let bd = (try b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -118,6 +123,10 @@ public final class CPRiskStore: NSObject {
         for url in sorted.prefix(sorted.count - maxFiles) {
             do {
                 try fm.removeItem(at: url)
+                let summary = url.appendingPathExtension("meta.json")
+                if (try? summary.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                    try fm.removeItem(at: summary)
+                }
             } catch {
                 Logger.log("store.retention: failed to remove \(url.lastPathComponent) error=\(error.localizedDescription)")
             }

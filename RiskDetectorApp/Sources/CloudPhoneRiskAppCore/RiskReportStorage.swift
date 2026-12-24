@@ -41,6 +41,9 @@ public enum RiskReportStorage {
       }
     #endif
 
+    #if os(iOS)
+    return try CPRiskStore.shared.directoryURL()
+    #else
     let fileManager = FileManager.default
     let base = resolveBaseDirectory(
       applicationSupportDirectories: fileManager.urls(
@@ -49,6 +52,7 @@ public enum RiskReportStorage {
       temporaryDirectory: fileManager.temporaryDirectory
     )
     return base.appendingPathComponent("reports", isDirectory: true)
+    #endif
   }
 
   public static func list() -> [StoredRiskReport] {
@@ -61,20 +65,21 @@ public enum RiskReportStorage {
     guard
       let items = try? fm.contentsOfDirectory(
         at: dir,
-        includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+        includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
         options: [.skipsHiddenFiles]
       )
     else { return [] }
 
     let out: [StoredRiskReport] = items.compactMap { url in
-      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-      let bytes = Int64(values?.fileSize ?? 0)
+      guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]),
+            values.isRegularFile == true else { return nil }
+      let bytes = Int64(values.fileSize ?? 0)
       let name = url.lastPathComponent
       if name.hasSuffix(".meta.json") { return nil }
       return StoredRiskReport(
         path: url.path,
         filename: name,
-        modifiedAt: values?.contentModificationDate,
+        modifiedAt: values.contentModificationDate,
         bytes: bytes,
         isEncrypted: !name.hasSuffix(".json")
       )
