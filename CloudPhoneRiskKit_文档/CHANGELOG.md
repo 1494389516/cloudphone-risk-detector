@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `buildSecureReportEnvelopeWithAttestation` 先取得 App Attest 断言再签名，断言与 `trustLevel` 均在签名域内。
 - 签名密钥来源由 `binding_mode` 标明，不再通过 `v2a` / `v2d` 版本号区分。
-- 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。
+- 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；向 `buildSecureReportEnvelope` 传入 `attestationKeyId` 会抛出 `attestationIncomplete`。需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。
 - 远程配置 `enableEnvelopeSignatureV2` 不再影响签名版本，仅为兼容解析而保留。
 
 ## [9.0] - 2026-10-15

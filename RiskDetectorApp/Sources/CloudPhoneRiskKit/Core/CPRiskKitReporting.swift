@@ -59,13 +59,16 @@ extension CPRiskKit {
         attestationKeyId: String? = nil,
         requireArmor: Bool = true
     ) throws -> ReportEnvelope {
-        try makeSecureEnvelopeDraft(
+        guard attestationKeyId?.isEmpty ?? true else {
+            throw ReportEnvelope.ReportEnvelopeError.attestationIncomplete
+        }
+        return try makeSecureEnvelopeDraft(
             report: report,
             sessionToken: sessionToken,
             signingKey: signingKey,
             keyId: keyId,
             requireArmor: requireArmor
-        ).signed(attestationKeyId: attestationKeyId)
+        ).signed()
     }
 
     private func makeSecureEnvelopeDraft(

@@ -36,6 +36,9 @@ final class SecureEnvelopeV3Tests: XCTestCase {
         XCTAssertEqual(envelope.sigVer, "v3")
         XCTAssertTrue(envelope.verifySignature(key))
         XCTAssertFalse(envelope.verifySignature("wrong-key"))
+        XCTAssertThrowsError(try CPRiskKit.shared.buildSecureReportEnvelope(
+            report: report, sessionToken: "session", signingKey: key,
+            attestationKeyId: "attest-key", requireArmor: false))
     }
 
     func testAttestationIsSignedAndTamperingBreaksSignature() async throws {
