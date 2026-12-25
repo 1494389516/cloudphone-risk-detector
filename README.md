@@ -151,7 +151,7 @@ flowchart TB
     Client --> Server["Collector 服务端<br/>验签 · 校验断言 · 返回回执"]
 ```
 
-> 服务端验真使用 `submitToCollector`。本地加固信封的派生密钥在 Release 真机上绑定 ASLR 偏移，偏移保留在设备上。详见[服务端 v3 验签说明](CloudPhoneRiskKit_文档/SERVER_V3_VERIFICATION.md)。
+> 服务端验真使用 `submitToCollector`。本地加固信封的派生密钥不含内存偏移，服务端可用对应构建的加固材料重算。详见[服务端 v3 验签说明](CloudPhoneRiskKit_文档/SERVER_V3_VERIFICATION.md)。
 
 ### 信号分类与权重
 

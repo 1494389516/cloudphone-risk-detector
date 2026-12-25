@@ -40,7 +40,7 @@ sig_ver|nonce|ts|session_token|report_id|key_id|field_mapping_version|attestatio
 
 `binding_mode` 不在签名域内，只用于选择密钥，不能作为信任依据。
 
-## 加固模式的限制
+## 加固模式验签
 
 派生过程为（`MAC(key, message)` 即 CPRisk-MAC）：
 
@@ -49,13 +49,16 @@ k1  = MAC(runtime_material, base_key)
 key = MAC(k1, sha256(signature_input))
 ```
 
-Release 真机构建固定把进程的 ASLR 偏移混入 `runtime_material`（`cprisk_derive_effective_signing_key_core_i`），使离线伪造还需要知道当次进程的内存布局。**这是必需的保护，不会移除。**
+`runtime_material` 只取决于加固后的二进制和加固根密钥，不含进程内存偏移，同一构建的所有设备相同。服务端按构建版本保存它：
 
-上报中不含该偏移，服务端因此无法重算密钥，旧的 v2a 签名也是如此。服务端收到 `armor_request_binding_sha256_v1` 上报时：
+1. 发版流水线对最终加固产物调用 `ArmorRuntimeMaterialDeriver.derive(from:rootKey:)`（`cprisk-armor/Sources/MachOKit`），得到 32 字节材料。
+2. 材料按 App 版本和构建号存入服务端密钥管理，按 Team ID 隔离，权限与基础密钥相同。
+3. 收到 `armor_request_binding_sha256_v1` 上报时，用对应构建的材料和 `key_id` 对应的基础密钥派生 `key` 后验签。参考实现：`contracts/report_contract.py` 的 `verify_upload_with_armor_material`。
+4. 不要改用基础密钥重试。
 
-- 将签名记为“未验证”，既不当作验签通过，也不当作篡改证据。
-- 不要改用基础密钥重试，结果必然不匹配。
-- 不要仅凭这类上报放行敏感操作。需要服务端验签的上报请使用 `CollectorClient`。
+客户端在检测到调试器、Hook 或其他异常时会故意扰动派生密钥。验签失败表示二进制被改动、重签名或运行环境异常，按高风险处理；开发者设备挂载调试镜像等情况也可能触发，不应单凭失败认定恶意。
+
+材料随二进制分发，逆向者可能提取，加固 MAC 只提高伪造成本。需要硬件级验真的上报请使用 `submitToCollector`。
 
 ## 验签之后
 

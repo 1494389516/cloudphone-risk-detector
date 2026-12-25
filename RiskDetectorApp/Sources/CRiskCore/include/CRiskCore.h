@@ -824,9 +824,8 @@ int cprisk_whitebox_evaluate_domain(
 /// Derive a 32-byte effective signing key from the current runtime material and
 /// the caller-provided base key. This is the C-side equivalent of the former
 /// Swift CPRisk-MAC(runtime_material, base_key_utf8) step.
-/// ASLR bind (iOS device): release builds XOR slide-derived entropy into the first
-/// 8 bytes of runtime material before CPRisk-MAC by default. Override with
-/// `CPRISK_SIGNING_KEY_ASLR_BIND=1` to force enable or `=0` to force disable.
+/// The key does not depend on the ASLR slide, so a server holding the build's
+/// runtime material and the base key can recompute it.
 /// Returns 0 on success, -1 on failure.
 int cprisk_derive_effective_signing_key(
     const uint8_t *base_key,

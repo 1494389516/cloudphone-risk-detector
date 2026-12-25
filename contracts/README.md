@@ -123,7 +123,7 @@ Use `CPRiskKit.shared.submitToCollector` for server verification. AppCore delega
 to the same method. The client completes enrollment before requesting the report
 challenge, signs the mapped payload and fresh challenge using the same key, and
 requires a receipt for the submitted report ID. An unavailable App Attest service
-or a failed proof aborts submission. The ASLR-bound armor key stays local.
+or a failed proof aborts submission.
 
 For a custom transport, configure `AppAttestSigner.configureEnrollment(challenge:submit:)` with authenticated
 Collector callbacks. The challenge callback obtains an enrollment challenge and
@@ -145,7 +145,8 @@ This explicit v3 path generates both App Attest assertions before the envelope M
 primary proof signs SHA256(canonical report bytes), second proof signs SHA256(server
 challenge bytes). Send via the normal `toGrpcRequestBytes(context:)` transport.
 The Collector consumes challenge, increasing counter and evidence in one transaction.
-Do not use the armor-derived v3 path (`armor_request_binding_sha256_v1`) against a static-key Collector acceptance policy.
+Do not use the armor-derived v3 path (`armor_request_binding_sha256_v1`) against a static-key Collector acceptance policy;
+verify it with the build's runtime material via `verify_upload_with_armor_material`.
 
 The server pins the operator-provided Apple App Attestation Root CA, validates the
 certificate chain, nonce extension, App ID, counter=0, key ID, environment and COSE

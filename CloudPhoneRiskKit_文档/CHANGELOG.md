@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SDK 新增 `CPRiskKit.shared.submitToCollector`，AppCore 同名接口委托给 SDK。首次上报先注册 App Attest 密钥，再申请挑战，要求双断言和对应报告的回执。设备不支持 App Attest 时抛错。
 - `buildSecureReportEnvelopeWithAttestation` 先取得 App Attest 断言再签名，断言与 `trustLevel` 均在签名域内。
+- 加固派生签名密钥不再混入进程 ASLR 偏移，移除 `CPRISK_SIGNING_KEY_ASLR_BIND`。服务端可用对应构建的运行时材料重算 `armor_request_binding_sha256_v1` 签名，见 `contracts/report_contract.py` 的 `verify_upload_with_armor_material`。白盒表 ASLR 绑定不受影响。
 - 签名密钥来源由 `binding_mode` 标明，不再通过 `v2a` / `v2d` 版本号区分。
 - 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；向 `buildSecureReportEnvelope` 传入 `attestationKeyId` 会抛出 `attestationIncomplete`。需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。
 - 远程配置 `enableEnvelopeSignatureV2` 不再影响签名版本，仅为兼容解析而保留。

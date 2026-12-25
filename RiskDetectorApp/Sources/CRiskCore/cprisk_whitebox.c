@@ -74,7 +74,7 @@ static const uint8_t s_empty_byte_i = 0;
 static const uint8_t s_zero_state_i[CPRISK_WHITEBOX_STATE_SIZE] = {0};
 static const uint8_t s_overall_tag_label_i[] = "cprisk.whitebox.tag.v1";
 
-/* ASLR term g(slide)=h(slide)^h(0), g(0)=0 — mixed into signing KDF when CPRISK_SIGNING_KEY_ASLR_BIND=1 */
+/* ASLR term g(slide)=h(slide)^h(0), g(0)=0 — used by white-box table binding only, not the signing KDF */
 static uint64_t cprisk_wbx_splitmix64_next_u(uint64_t *state) {
     *state += 0x9E3779B97F4A7C15ULL;
     uint64_t z = *state;
@@ -1368,42 +1368,6 @@ static int cprisk_derive_effective_signing_key_core_i(
     if (cprisk_is_being_traced_redundant() || cprisk_is_being_traced()) {
         for (size_t pi = 0; pi < CPRISK_ARMOR_HASH_SIZE; pi++)
             runtime_material[pi] ^= 0xA5u;
-    }
-    /*
-     * Bind CPRisk-MAC key material to ASLR slide in release builds by default so
-     * offline replay needs both the same runtime material and the same image
-     * layout. Debug builds stay opt-in to avoid surprising local fixtures.
-     *
-     * Override rules:
-     *   - CPRISK_SIGNING_KEY_ASLR_BIND=1 => force enable
-     *   - CPRISK_SIGNING_KEY_ASLR_BIND=0 => force disable
-     *   - unset => enabled on release, disabled on debug
-     */
-    {
-        /* Env override is DEBUG-only: in Release the binding is always
-         * on (the environment must not be able to weaken signing). */
-        int should_bind = 0;
-#if defined(DEBUG) && DEBUG
-        const char *eb = getenv("CPRISK_SIGNING_KEY_ASLR_BIND");
-        if (eb && eb[0] != '\0') {
-            should_bind = (eb[0] == '1' || eb[0] == 'y' || eb[0] == 'Y') ? 1 : 0;
-        } else {
-            should_bind = 0;
-        }
-#else
-        should_bind = 1;
-#endif
-        if (should_bind) {
-            const struct mach_header_64 *mh =
-                cprisk_find_own_header((const void *)&cprisk_derive_effective_signing_key);
-            if (mh) {
-                uint64_t term = cprisk_wbx_slide_term_u64(cprisk_compute_slide(mh));
-                uint8_t x[8];
-                memcpy(x, &term, sizeof(x));
-                for (size_t pi = 0; pi < 8; pi++)
-                    runtime_material[pi] ^= x[pi];
-            }
-        }
     }
 #endif
 
