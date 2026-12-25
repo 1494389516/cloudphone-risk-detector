@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > 版本真相：当前代码 `Version.current` = **9.0.0**（`RiskDetectorApp/Sources/CloudPhoneRiskKit/Risk/RiskReport.swift`）。
-> 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；原测试套件已移除，之后仅恢复了报告存储和风险评分的回归测试。
+> 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；原测试套件已移除，现有报告存储、风险评分、v3 签名和 Collector 上报的回归测试。
 
 ## [Unreleased]
 
@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- SDK 新增 `CPRiskKit.shared.submitToCollector`，AppCore 同名接口委托给 SDK。首次上报先注册 App Attest 密钥，再申请挑战，要求双断言和对应报告的回执。设备不支持 App Attest 时抛错。
 - `buildSecureReportEnvelopeWithAttestation` 先取得 App Attest 断言再签名，断言与 `trustLevel` 均在签名域内。
 - 签名密钥来源由 `binding_mode` 标明，不再通过 `v2a` / `v2d` 版本号区分。
 - 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；向 `buildSecureReportEnvelope` 传入 `attestationKeyId` 会抛出 `attestationIncomplete`。需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。

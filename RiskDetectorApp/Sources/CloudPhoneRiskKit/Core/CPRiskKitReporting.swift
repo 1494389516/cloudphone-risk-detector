@@ -9,6 +9,62 @@ import Foundation
 
 extension CPRiskKit {
 
+    /// 通过配对 Collector 完成 App Attest enrollment/challenge/v3 report/ACK 全链路。
+    /// Collector URL 必须为 HTTPS；Bearer credential 由服务端绑定 tenant/app/device/session。
+    @available(iOS 14.0, macOS 11.0, *)
+    public func submitToCollector(
+        report: CPRiskReport,
+        collectorURL: URL,
+        bearerToken: String,
+        appId: String,
+        sessionToken: String,
+        signingKey: String,
+        keyId: String = "k1",
+        scene: String? = nil
+    ) async throws -> CollectorClient.Receipt {
+        let context = GrpcReportContext(
+            appId: appId,
+            deviceId: report.deviceID,
+            scene: scene ?? report.sceneTag ?? "default"
+        )
+        let client = try CollectorClient(configuration: .init(
+            baseURL: collectorURL,
+            bearerToken: bearerToken,
+            context: context
+        ))
+        let (payload, mapping) = try secureUploadPayload(for: report)
+        return try await client.submit(
+            payloadData: payload,
+            reportID: report.reportID,
+            sessionToken: sessionToken,
+            signingKey: signingKey,
+            keyID: keyId,
+            fieldMapping: mapping
+        )
+    }
+
+    private func secureUploadPayload(for report: CPRiskReport) throws -> (Data, PayloadFieldMapping?) {
+        let remoteConfig = currentRemoteConfig()
+        let hardening = remoteConfig?.securityHardening ?? .default
+
+        var mapping = remoteConfig?.payloadFieldMapping
+        if let currentMapping = mapping, currentMapping.isExpired() {
+            if hardening.enforcePayloadFieldMapping {
+                throw SecureUploadError.payloadFieldMappingExpired(version: currentMapping.version)
+            }
+            mapping = nil
+        }
+
+        if hardening.enforcePayloadFieldMapping, mapping == nil {
+            throw SecureUploadError.payloadFieldMappingRequired
+        }
+
+        let payloadData = try report.secureUploadPayloadData(
+            includeChallengeBinding: hardening.enableChallengeBinding
+        )
+        return (payloadData, mapping)
+    }
+
     // MARK: - Secure Report Envelope
 
     /// v3 把 assertion 与 trustLevel 纳入签名域，签名后不能再附加，
@@ -78,25 +134,7 @@ extension CPRiskKit {
         keyId: String,
         requireArmor: Bool
     ) throws -> SecureEnvelopeDraft {
-        let remoteConfig = currentRemoteConfig()
-        let hardening = remoteConfig?.securityHardening ?? .default
-
-        var mapping = remoteConfig?.payloadFieldMapping
-        if let currentMapping = mapping, currentMapping.isExpired() {
-            if hardening.enforcePayloadFieldMapping {
-                throw SecureUploadError.payloadFieldMappingExpired(version: currentMapping.version)
-            }
-            mapping = nil
-        }
-
-        if hardening.enforcePayloadFieldMapping, mapping == nil {
-            throw SecureUploadError.payloadFieldMappingRequired
-        }
-
-        let payloadData = try report.secureUploadPayloadData(
-            includeChallengeBinding: hardening.enableChallengeBinding
-        )
-
+        let (payloadData, mapping) = try secureUploadPayload(for: report)
         let effectiveKeyId: String
         if keyId == "k1",
            TrustChainManager.currentKeyRotationPolicy() != nil {

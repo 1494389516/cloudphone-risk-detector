@@ -119,7 +119,13 @@ Agent PR rather than exposing its credentials to the SDK or Agent tools.
 
 ## Collector App Attest enrollment and fresh assertion path
 
-Configure `AppAttestSigner.configureEnrollment(challenge:submit:)` with authenticated
+Use `CPRiskKit.shared.submitToCollector` for server verification. AppCore delegates
+to the same method. The client completes enrollment before requesting the report
+challenge, signs the mapped payload and fresh challenge using the same key, and
+requires a receipt for the submitted report ID. An unavailable App Attest service
+or a failed proof aborts submission. The ASLR-bound armor key stays local.
+
+For a custom transport, configure `AppAttestSigner.configureEnrollment(challenge:submit:)` with authenticated
 Collector callbacks. The challenge callback obtains an enrollment challenge and
 returns its ID plus decoded base64 bytes. The submit callback sends the exact
 `attestKey` object, key ID and challenge ID, and throws unless the Collector accepts
@@ -157,7 +163,7 @@ The Collector rejects collisions at every decoded dictionary and enforces depth
 16 and payload size 1 MiB. Do not reuse a top-level version for recursive mapping.
 
 Keychain reads/writes fail closed with OSStatus; a report fixes one enrolled key
-for both assertions. This change does not restore the removed SDK test targets.
+for both assertions.
 
 `CollectorClient` is now the application transport boundary: it configures authenticated
 App Attest enrollment, requests assertion challenges, sends the exact v3 HTTP contract

@@ -91,7 +91,7 @@ public final class RiskDetectionService {
 #endif
     }
 
-    /// 生成可直接上报的安全信封。
+    /// 生成本地安全信封。服务端验真请调用 `submitToCollector`。
     public func buildSecureReportEnvelope(
         report: CPRiskReport,
         sessionToken: String,
@@ -106,7 +106,7 @@ public final class RiskDetectionService {
         )
     }
 
-    /// 生成可直接上传的安全信封 JSON 字符串。
+    /// 生成本地安全信封 JSON。服务端验真请调用 `submitToCollector`。
     public func buildSecureReportEnvelopeJSON(
         report: CPRiskReport,
         sessionToken: String,
@@ -123,8 +123,8 @@ public final class RiskDetectionService {
         )
     }
 
-    /// 生成带 App Attest 硬件信任根的安全信封（SDK 4.4）。
-    /// 默认 `requireAttestation=true`：App Attest 不可用或失败时 throw；设为 false 时允许降级为普通 HMAC envelope。
+    /// 生成带 App Attest 断言的本地信封。服务端验真请调用 `submitToCollector`。
+    /// 默认 `requireAttestation=true`：App Attest 不可用或失败时 throw；设为 false 时允许降级为无断言的信封。
     @available(iOS 14.0, macOS 11.0, *)
     public func buildSecureReportEnvelopeWithAttestation(
         report: CPRiskReport,
@@ -155,23 +155,15 @@ public final class RiskDetectionService {
         keyId: String = "k1",
         scene: String? = nil
     ) async throws -> CollectorClient.Receipt {
-        let context = GrpcReportContext(
-            appId: appId,
-            deviceId: report.deviceID,
-            scene: scene ?? report.sceneTag ?? "default"
-        )
-        let client = try CollectorClient(configuration: .init(
-            baseURL: collectorURL,
+        try await CPRiskKit.shared.submitToCollector(
+            report: report,
+            collectorURL: collectorURL,
             bearerToken: bearerToken,
-            context: context
-        ))
-        await client.configureAppAttestEnrollment()
-        return try await client.submit(
-            payloadData: report.unencryptedPayloadData(prettyPrinted: false),
-            reportID: report.reportID,
+            appId: appId,
             sessionToken: sessionToken,
             signingKey: signingKey,
-            keyID: keyId
+            keyId: keyId,
+            scene: scene
         )
     }
 

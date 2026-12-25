@@ -2,9 +2,18 @@
 
 适用于 `/reports` 的 HTTP JSON 上报。参考实现见 `contracts/report_contract.py`，测试向量见 `contracts/fixtures/wire_vectors.json`（名称以 `v3-` 开头）。
 
+## Collector 验真入口
+
+业务 App 调用 `CPRiskKit.shared.submitToCollector` 或 AppCore 的同名接口。使用 HTTPS、证书公钥固定和 Bearer 认证。服务端将凭据与租户、应用、设备和会话绑定，并核对上报场景。
+
+1. 首次注册时，客户端向 `POST /attestation/challenge` 申请 `enrollment` 挑战，再向 `POST /attestation/enroll` 提交密钥 ID、Apple 证明和挑战 ID。服务端验证 Apple 证书链、应用标识、环境、挑战和密钥后保存公钥，客户端收到成功响应后才缓存密钥 ID。
+2. 每份报告向 `POST /attestation/challenge` 申请 `assertion` 挑战，服务端返回非空 `challenge_id` 和 Base64 编码的 `challenge`（解码后至少 32 字节）。
+3. `POST /reports` 必须校验 v3 基础密钥 MAC、已注册密钥的两份断言及递增计数器。拒绝缺失证明和降级信封。原子消费挑战、更新计数器并记录报告。成功响应须包含非空 `evidence_id` 和对应的 `report_id`，可附带 `idempotent_replay`。
+4. 回执确认接收，业务处置由服务端决定。Python 参考验签函数仅检查协议和 MAC，Apple 证明验证由配对 Collector 完成。
+
 ## 上线顺序
 
-1. 服务端同时接受 v3 和旧签名，旧签名一律按不可信处理，并设定截止时间。
+1. 先部署要求 v3 和两份断言的 Collector。旧客户端如需过渡，在原接口限时接收旧签名，按不可信处理。
 2. 发布签发 v3 的 SDK。
 3. 旧版 App 流量降到可接受范围后，服务端拒绝 `v1` / `v2` / `v2a` / `v2d` / `v2h`。
 

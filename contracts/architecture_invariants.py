@@ -95,8 +95,13 @@ require(
 )
 require(
     "RiskDetectorApp/Sources/CloudPhoneRiskAppCore/RiskDetectionService.swift",
-    "submitToCollector(",
+    "CPRiskKit.shared.submitToCollector(",
+)
+require(
+    "RiskDetectorApp/Sources/CloudPhoneRiskKit/Core/CPRiskKitReporting.swift",
+    "public func submitToCollector(",
     "report.sceneTag",
+    "try await client.submit(",
 )
 require(
     "contracts/README.md",
