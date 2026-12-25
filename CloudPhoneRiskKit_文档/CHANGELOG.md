@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Breaking**：`buildSecureReportEnvelope` 系列接口改为签发 v3（此前签发 v2a，未加固时为 v2d）。发布新版 SDK 前，服务端须先支持 v3 验签，见 [SERVER_V3_VERIFICATION.md](SERVER_V3_VERIFICATION.md)。
+
+### Changed
+
+- `buildSecureReportEnvelopeWithAttestation` 先取得 App Attest 断言再签名，断言与 `trustLevel` 均在签名域内。
+- 签名密钥来源由 `binding_mode` 标明，不再通过 `v2a` / `v2d` 版本号区分。
+- 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。
+- 远程配置 `enableEnvelopeSignatureV2` 不再影响签名版本，仅为兼容解析而保留。
+
 ## [9.0] - 2026-10-15
 
 > **Breaking**：本版本包含破坏性变更，升级前请先阅读本节。

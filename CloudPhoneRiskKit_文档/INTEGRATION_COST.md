@@ -155,7 +155,7 @@ do {
 | 1 | Standard Path 全部完成 | — | 前置条件 |
 | 2 | 多租户 Key 管理配置 | 30 分钟 | TenantKeyManager 初始化成功 |
 | 3 | 图风控反馈接入 | 30 分钟 | GraphRiskFeedback 回调生效 |
-| 4 | 服务端签名验证对接 | 30 分钟 | v2a 签名验证通过 |
+| 4 | 服务端签名验证对接 | 30 分钟 | v3 签名验证通过 |
 | 5 | 自定义 ServerRiskPolicy | 20 分钟 | 服务端策略下发生效 |
 | 6 | Kill Switch 远程配置 | 15 分钟 | Kill Switch 启用/恢复测试 |
 | 7 | 证书固定配置 | 15 分钟 | TLS Pinning 验证 |

@@ -110,7 +110,8 @@ runtime-derived key through `verify_upload`, never a static-key fallback.
 ## Remaining external gates
 
 `.github/workflows/fusion-contract.yml` checks generated contracts, compiles the
-SDK and armor tools, and builds the Xcode app for iOS Simulator. It does not run test suites.
+SDK and armor tools, builds the Xcode app for iOS Simulator, and runs the storage,
+scoring and envelope-signing tests.
 Real-device App Attest/armor checks still require
 physical Apple hardware and an authorized application environment. No Detector or
 threshold changes are included. Collector integration is implemented in the paired
@@ -138,7 +139,7 @@ This explicit v3 path generates both App Attest assertions before the envelope M
 primary proof signs SHA256(canonical report bytes), second proof signs SHA256(server
 challenge bytes). Send via the normal `toGrpcRequestBytes(context:)` transport.
 The Collector consumes challenge, increasing counter and evidence in one transaction.
-Do not use the armor-only v2a path against a static-key Collector acceptance policy.
+Do not use the armor-derived v3 path (`armor_request_binding_sha256_v1`) against a static-key Collector acceptance policy.
 
 The server pins the operator-provided Apple App Attestation Root CA, validates the
 certificate chain, nonce extension, App ID, counter=0, key ID, environment and COSE

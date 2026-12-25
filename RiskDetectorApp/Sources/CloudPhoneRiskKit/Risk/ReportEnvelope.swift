@@ -118,8 +118,7 @@ public struct ReportEnvelope: Codable, Sendable {
         public var signatureVersion: String = "v3"
 
         /// 是否允许签发 legacy 签名版本。默认 `false`（关闭）。
-        /// 仅过渡期调用方（如仍在签发 `v2a`/`v2d` 的上报链路）可显式传入 `true`，
-        /// 且必须在调用处注释过渡原因；新调用方不得开启。
+        /// SDK 自身的上报链路只签发 `v3`；仅外部过渡期调用方可显式传入 `true`。
         public var allowLegacySignatureVersions: Bool = false
 
         /// When `true`, `create()` rejects requests that lack an `attestationKeyId`
@@ -340,9 +339,8 @@ public struct ReportEnvelope: Codable, Sendable {
 
         // Attestation enforcement: if the caller requires a hardware trust root,
         // the attestationKeyId must be provided at create() time (it is included
-        // in the signature domain).  The assertion itself is added post-create via
-        // withAttestation(); callers should call envelope.requireAttestation()
-        // before transmitting to ensure it is complete.
+        // in the signature domain).  v3 callers must pass the assertion here too;
+        // call envelope.requireAttestation() before transmitting to ensure it is complete.
         if config.requireHardwareAttestation && (attestationKeyId == nil || attestationKeyId!.isEmpty) {
             throw ReportEnvelopeError.attestationIncomplete
         }
@@ -353,12 +351,7 @@ public struct ReportEnvelope: Codable, Sendable {
             throw ReportEnvelopeError.replayDetected
         }
 
-        let effectivePayload: Data
-        if let mapping = fieldMapping {
-            effectivePayload = try PayloadFieldObfuscator.obfuscate(jsonData: payloadData, mapping: mapping)
-        } else {
-            effectivePayload = payloadData
-        }
+        let effectivePayload = try applyFieldMapping(fieldMapping, to: payloadData)
 
         let canonicalPayload = try canonicalJSONString(from: effectivePayload)
         // For v3, the signature domain includes self-reported envelope fields
@@ -545,8 +538,8 @@ public struct ReportEnvelope: Codable, Sendable {
     /// Call this **before** `toGrpcRequestBytes()` when transmitting envelopes
     /// for high-risk operations that mandate App Attest hardware trust roots:
     /// ```swift
-    /// let envelope = try ReportEnvelope.create(..., attestationKeyId: keyId)
-    ///     .withAttestation(attestationKeyId: keyId, assertion: assertion)
+    /// let envelope = try ReportEnvelope.create(
+    ///     ..., attestationKeyId: keyId, attestationAssertion: assertion, trustLevel: .hardware)
     /// try envelope.requireAttestation()   // throws if assertion missing
     /// let bytes = try envelope.toGrpcRequestBytes()
     /// ```
@@ -557,6 +550,10 @@ public struct ReportEnvelope: Codable, Sendable {
     }
 
     // MARK: - Verification
+
+    internal var usesArmorDerivedKey: Bool {
+        sigVer == "v2a" || (sigVer == "v3" && bindingMode == "armor_request_binding_sha256_v1")
+    }
 
     /// 通过 key resolver 验签（支持 key rotation）
     /// - Parameter keyEncoding: 密钥编码，.utf8 为 UTF-8 字符串，.hex 为 hex 编码（用于 DeviceKey 派生场景）
@@ -761,6 +758,16 @@ public struct ReportEnvelope: Codable, Sendable {
 
     // MARK: - Internals
 
+    private static func applyFieldMapping(_ mapping: PayloadFieldMapping?, to payloadData: Data) throws -> Data {
+        guard let mapping else { return payloadData }
+        return try PayloadFieldObfuscator.obfuscate(jsonData: payloadData, mapping: mapping)
+    }
+
+    /// 签名前计算与 `create()` 一致的 canonical payload，供 App Attest 断言使用。
+    internal static func canonicalPayloadData(from payloadData: Data, fieldMapping: PayloadFieldMapping?) throws -> Data {
+        Data(try canonicalJSONString(from: applyFieldMapping(fieldMapping, to: payloadData)).utf8)
+    }
+
     public func canonicalPayloadString() throws -> String {
         try Self.canonicalJSONString(from: payload)
     }
@@ -964,9 +971,9 @@ public struct ReportEnvelope: Codable, Sendable {
         case "plain_hmac_v1":
             return sigVer == "v1" || sigVer == "v2" || sigVer == "v2d"
         case "plain_hmac_fallback_v1":
-            return sigVer == "v2d"
+            return sigVer == "v2d" || sigVer == "v3"
         case "armor_request_binding_sha256_v1":
-            return sigVer == "v2a"
+            return sigVer == "v2a" || sigVer == "v3"
         case "self_reported_fields_bound_v3":
             return sigVer == "v3"
         case "external_signature_provider_v1":

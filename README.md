@@ -150,7 +150,7 @@ flowchart TB
     Envelope --> Server["业务服务端<br/>验签 · 业务决策"]
 ```
 
-> 签名版本：`CollectorClient` 上报流程签发 v3；`buildSecureReportEnvelope` 系列接口（含 `WithAttestation`）目前仍签发 v2a，armor 不可用且未强制要求时降级为 v2d。服务端拒绝旧签名前，须先将这些接口切换到 v3，否则其上报会被拒绝。
+> 签名版本：所有上报接口均签发 v3。`binding_mode` 标明签名密钥来源：`armor_request_binding_sha256_v1` 使用加固运行时派生密钥，其余使用基础密钥。验签方法与上线顺序见 [服务端 v3 验签说明](CloudPhoneRiskKit_文档/SERVER_V3_VERIFICATION.md)。
 
 ### 信号分类与权重
 
@@ -375,7 +375,7 @@ SDK 提供标准化的服务端对接规范：
 │   │       ├── Jailbreak/Detectors/ (11)        # 越狱检测器
 │   │       ├── Providers/ (19)                  # 信号 Provider
 │   │       ├── LocalAssessment/                 # 端侧评估 + 场景策略（服务端负责业务决策）
-│   │       ├── Risk/                            # 报告封装 + 签名（v3 / 旧版 v2a、v2d）
+│   │       ├── Risk/                            # 报告封装 + v3 签名
 │   │       ├── Internal/CFF/                    # 源码级控制流平坦化
 │   │       ├── ObjCBridge/                      # Objective-C 桥接层
 │   │       ├── Storage/                         # AES-GCM 加密存储

@@ -11,6 +11,46 @@ extension CPRiskKit {
 
     // MARK: - Secure Report Envelope
 
+    /// v3 把 assertion 与 trustLevel 纳入签名域，签名后不能再附加，
+    /// 因此先固定 payload 与签名密钥，收集完证明后再一次性签名。
+    internal struct SecureEnvelopeDraft {
+        let payloadData: Data
+        let reportId: String
+        let sessionToken: String
+        let signingKey: String
+        let keyId: String
+        let fieldMapping: PayloadFieldMapping?
+        let trustLevel: TrustLevel
+        let signatureProvider: ((Data) throws -> String)?
+        let bindingMode: String
+
+        func canonicalPayloadData() throws -> Data {
+            try ReportEnvelope.canonicalPayloadData(from: payloadData, fieldMapping: fieldMapping)
+        }
+
+        func signed(
+            attestationKeyId: String? = nil,
+            attestationAssertion: Data? = nil,
+            reAttestationAssertion: Data? = nil,
+            trustLevel overrideTrustLevel: TrustLevel? = nil
+        ) throws -> ReportEnvelope {
+            try ReportEnvelope.create(
+                payloadData: payloadData,
+                reportId: reportId,
+                sessionToken: sessionToken,
+                signingKey: signingKey,
+                keyId: keyId,
+                fieldMapping: fieldMapping,
+                attestationKeyId: attestationKeyId,
+                attestationAssertion: attestationAssertion,
+                reAttestationAssertion: reAttestationAssertion,
+                trustLevel: overrideTrustLevel ?? trustLevel,
+                signatureProvider: signatureProvider,
+                bindingMode: bindingMode
+            )
+        }
+    }
+
     internal func buildSecureReportEnvelopeImpl(
         report: CPRiskReport,
         sessionToken: String,
@@ -19,6 +59,22 @@ extension CPRiskKit {
         attestationKeyId: String? = nil,
         requireArmor: Bool = true
     ) throws -> ReportEnvelope {
+        try makeSecureEnvelopeDraft(
+            report: report,
+            sessionToken: sessionToken,
+            signingKey: signingKey,
+            keyId: keyId,
+            requireArmor: requireArmor
+        ).signed(attestationKeyId: attestationKeyId)
+    }
+
+    private func makeSecureEnvelopeDraft(
+        report: CPRiskReport,
+        sessionToken: String,
+        signingKey: String,
+        keyId: String,
+        requireArmor: Bool
+    ) throws -> SecureEnvelopeDraft {
         let remoteConfig = currentRemoteConfig()
         let hardening = remoteConfig?.securityHardening ?? .default
 
@@ -53,7 +109,6 @@ extension CPRiskKit {
         )
 
         let armorSnapshot = ensureArmorRuntimeStarted(trigger: "build_envelope")
-        let signatureVersion: String
         let signatureProvider: ((Data) throws -> String)?
         let bindingMode: String
 
@@ -69,49 +124,32 @@ extension CPRiskKit {
                     }
                     return signature
                 }
-                #if DEBUG
-                signatureVersion = hardening.enableEnvelopeSignatureV2 ? "v2a" : "v1"
-                #else
-                signatureVersion = "v2a"
-                #endif
                 bindingMode = "armor_request_binding_sha256_v1"
             } else if requireArmor {
                 Logger.log("buildSecureReportEnvelope: armor material marked poisoned by runtime state")
                 throw SecureUploadError.armorRuntimeUnavailable(reason: "material_poisoned")
             } else {
-                Logger.log("buildSecureReportEnvelope: armor material marked poisoned, degrading to v2d signature")
+                Logger.log("buildSecureReportEnvelope: armor material marked poisoned, degrading to base-key signature")
                 signatureProvider = nil
-                signatureVersion = "v2d"
                 bindingMode = "plain_hmac_fallback_v1"
             }
         } else if requireArmor {
             Logger.log("buildSecureReportEnvelope: armor unavailable status=\(armorSnapshot.status.rawValue) reason=\(armorSnapshot.reason)")
             throw SecureUploadError.armorRuntimeUnavailable(reason: armorSnapshot.reason)
         } else {
-            Logger.log("buildSecureReportEnvelope: armor unavailable, degrading to v2d signature (status=\(armorSnapshot.status.rawValue))")
+            Logger.log("buildSecureReportEnvelope: armor unavailable, degrading to base-key signature (status=\(armorSnapshot.status.rawValue))")
             signatureProvider = nil
-            signatureVersion = "v2d"
             bindingMode = "plain_hmac_fallback_v1"
         }
 
-        // 过渡期显式 opt-in legacy 签发：本链路仍签发 v2a/v2d（DEBUG 下可能为 v1），
-        // 线上签名字节保持不变。legacy 信封的 assertion 未纳入签名域，
-        // 服务端必须拒绝 legacy 版本信封；待服务端完成 v3 切换后应移除本 opt-in。
-        let envelopeConfig = ReportEnvelope.Config(
-            signatureVersion: signatureVersion,
-            allowLegacySignatureVersions: true
-        )
-
-        return try ReportEnvelope.create(
+        return SecureEnvelopeDraft(
             payloadData: payloadData,
             reportId: report.reportID,
             sessionToken: sessionToken,
             signingKey: signingKey,
             keyId: effectiveKeyId,
             fieldMapping: mapping,
-            attestationKeyId: attestationKeyId,
             trustLevel: trustLevel,
-            config: envelopeConfig,
             signatureProvider: signatureProvider,
             bindingMode: bindingMode
         )
@@ -409,28 +447,50 @@ extension CPRiskKit {
             return try buildSecureReportEnvelopeImpl(report: report, sessionToken: sessionToken, signingKey: signingKey, keyId: effectiveKeyId, requireArmor: false)
         }
         do {
-            let attestKeyId = try await AppAttestSigner.resolveKeyId()
-            var envelope = try buildSecureReportEnvelopeImpl(report: report, sessionToken: sessionToken, signingKey: signingKey, keyId: effectiveKeyId, attestationKeyId: attestKeyId)
-            guard let payloadData = (try envelope.canonicalPayloadString()).data(using: .utf8) else {
-                if requireAttestation { throw SecureUploadError.invalidPayloadShape }
-                return envelope
-            }
-            let (_, assertion) = try await AppAttestSigner.generateAssertion(for: payloadData)
-            envelope = envelope.withAttestation(attestationKeyId: attestKeyId, assertion: assertion)
-            if TrustChainManager.shouldRefreshAttestation(),
-               let ch = PolicyManager.shared.activePolicy?.reAttestationChallenge, !ch.isEmpty {
-                do {
-                    let (_, ra) = try await AppAttestSigner.generateAssertion(for: ch)
-                    envelope = envelope.withReAttestationAssertion(ra)
-                    TrustChainManager.markAttestationChecked()
-                } catch { envelope = envelope.withTrustLevel(TrustChainManager.degradedTrustLevel()) }
-            } else { TrustChainManager.markAttestationChecked() }
+            let draft = try makeSecureEnvelopeDraft(report: report, sessionToken: sessionToken, signingKey: signingKey, keyId: effectiveKeyId, requireArmor: true)
+            let challenge = TrustChainManager.shouldRefreshAttestation()
+                ? PolicyManager.shared.activePolicy?.reAttestationChallenge : nil
+            let (envelope, attestationRefreshed) = try await Self.signWithAttestation(
+                draft: draft,
+                reAttestationChallenge: challenge,
+                generateAssertion: { try await AppAttestSigner.generateAssertion(for: $0) }
+            )
+            if attestationRefreshed { TrustChainManager.markAttestationChecked() }
             return envelope
         } catch {
             if requireAttestation { throw error }
-            let fallback = try buildSecureReportEnvelopeImpl(report: report, sessionToken: sessionToken, signingKey: signingKey, keyId: effectiveKeyId, requireArmor: false)
-            return fallback.withTrustLevel(TrustChainManager.degradedTrustLevel())
+            return try makeSecureEnvelopeDraft(report: report, sessionToken: sessionToken, signingKey: signingKey, keyId: effectiveKeyId, requireArmor: false)
+                .signed(trustLevel: TrustChainManager.degradedTrustLevel())
         }
+    }
+
+    /// 先取得全部 assertion 再签名。re-attestation 失败时不阻断上报，但信任等级降为 degraded。
+    internal static func signWithAttestation(
+        draft: SecureEnvelopeDraft,
+        reAttestationChallenge: Data?,
+        generateAssertion: (Data) async throws -> (keyId: String, assertion: Data)
+    ) async throws -> (envelope: ReportEnvelope, attestationRefreshed: Bool) {
+        let primary = try await generateAssertion(draft.canonicalPayloadData())
+        var reAttestation: Data?
+        var trustLevel = TrustLevel.hardware
+        if let reAttestationChallenge, !reAttestationChallenge.isEmpty {
+            do {
+                let refreshed = try await generateAssertion(reAttestationChallenge)
+                guard refreshed.keyId == primary.keyId else {
+                    throw ReportEnvelope.ReportEnvelopeError.attestationIncomplete
+                }
+                reAttestation = refreshed.assertion
+            } catch {
+                trustLevel = TrustChainManager.degradedTrustLevel()
+            }
+        }
+        let envelope = try draft.signed(
+            attestationKeyId: primary.keyId,
+            attestationAssertion: primary.assertion,
+            reAttestationAssertion: reAttestation,
+            trustLevel: trustLevel
+        )
+        return (envelope, trustLevel == .hardware)
     }
 
     // MARK: - Static Helpers

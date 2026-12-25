@@ -230,7 +230,7 @@ public final class LocalEnvelopeReplayStore: NonceReplayProtecting, @unchecked S
 
 extension CPRiskKit {
     /// 本地校验安全信封（用于 SDK 回归验证链路）。
-    /// 默认允许版本与 SDK 实际签发版本一致：`v2a` / `v2d` / `v2h` / `v3`
+    /// SDK 只签发 `v3`；默认仍允许 `v2a` / `v2d` / `v2h`，便于校验旧版本信封
     ///（`v2` 从未由当前 SDK 签发，故不再默认接受；`v1` 亦不接受）。
     /// ⚠️ 这只是本地兼容校验：服务端必须拒绝 legacy 版本（`v2a`/`v2d`/`v2h`），
     /// 仅接受 `v3`，因为 legacy 信封的 assertion 未纳入签名域、无法独立验证。
@@ -266,9 +266,9 @@ extension CPRiskKit {
         let replayStore = enableReplayProtection ? (nonceStore ?? LocalEnvelopeReplayStore.shared) : nil
         let result: Result<Void, ReportEnvelope.ReportEnvelopeError>
 
-        // v2a 签名改为优先走 CRiskCore helper：runtime material 的读取、effective key 派生、
+        // armor 派生密钥签名优先走 CRiskCore helper：runtime material 的读取、effective key 派生、
         // 以及最终 HMAC 验签都尽量收口到 C 层，Swift 侧不再直接拿到可用派生密钥。
-        if envelope.sigVer == "v2a" {
+        if envelope.usesArmorDerivedKey {
             result = validateEnvelopeWithArmorDerivedSignature(
                 envelope,
                 baseKey: signingKey,
