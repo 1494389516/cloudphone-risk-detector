@@ -128,6 +128,13 @@ struct ContentView: View {
                 }
             }
             .onAppear { history.reload() }
+            .alert(isPresented: $history.showReadError) {
+                Alert(
+                    title: Text("无法读取报告"),
+                    message: Text("报告可能已删除、损坏或暂时无法解密。"),
+                    dismissButton: .default(Text("确定")) { history.reload() }
+                )
+            }
             .sheet(isPresented: $history.showDetail) {
                 if let dto = history.selectedDTO {
                     ScrollView {

@@ -74,6 +74,7 @@ public class HistoryViewModel: ObservableObject {
     @Published public var selectedDTO: RiskReportDTO?
     @Published public var selectedItem: HistoryItem?
     @Published public var showDetail: Bool = false
+    @Published public var showReadError = false
 
     public init() {}
 
@@ -101,15 +102,20 @@ public class HistoryViewModel: ObservableObject {
 
     /// 加载详情 DTO（点击列表项时调用）
     public func loadDetail(for item: HistoryItem) {
-        selectedItem = item
+        showReadError = false
 
         #if canImport(CloudPhoneRiskAppCore)
-        if let dto = RiskReportStorage.loadDTO(atPath: item.id) {
-            selectedDTO = dto
-            showDetail = true
+        guard let dto = RiskReportStorage.loadDTO(atPath: item.id) else {
+            dismissDetail()
+            showReadError = true
+            return
         }
+        selectedItem = item
+        selectedDTO = dto
+        showDetail = true
         #else
         // Mock
+        selectedItem = item
         selectedDTO = nil
         showDetail = true
         #endif
