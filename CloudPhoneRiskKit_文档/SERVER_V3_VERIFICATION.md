@@ -49,14 +49,16 @@ k1  = MAC(runtime_material, base_key)
 key = MAC(k1, sha256(signature_input))
 ```
 
-`runtime_material` 只取决于加固后的二进制和加固根密钥，不含进程内存偏移，同一构建的所有设备相同。服务端按构建版本保存它：
+签名密钥不含进程内存偏移。构建工具按启动时两次读取最终代码段、一次读取 Pass 4 锚点的顺序计算预期材料。发版前须用对应构建在正常真机上对照验签。
 
-1. 发版流水线对最终加固产物调用 `ArmorRuntimeMaterialDeriver.derive(from:rootKey:)`（`cprisk-armor/Sources/MachOKit`），得到 32 字节材料。
+1. 发版流水线使用加固时的根密钥和同一构建种子（`CPRISK_ARMOR_BUILD_SEED`），对最终加固产物调用 `ArmorRuntimeMaterialDeriver.derive(from:rootKey:)`（`cprisk-armor/Sources/MachOKit`），得到 32 字节材料。
 2. 材料按 App 版本和构建号存入服务端密钥管理，按 Team ID 隔离，权限与基础密钥相同。
 3. 收到 `armor_request_binding_sha256_v1` 上报时，用对应构建的材料和 `key_id` 对应的基础密钥派生 `key` 后验签。参考实现：`contracts/report_contract.py` 的 `verify_upload_with_armor_material`。
 4. 不要改用基础密钥重试。
 
-客户端在检测到调试器、Hook 或其他异常时会故意扰动派生密钥。验签失败表示二进制被改动、重签名或运行环境异常，按高风险处理；开发者设备挂载调试镜像等情况也可能触发，不应单凭失败认定恶意。
+Pass 12 当前最多支持 64 个待加密页面。超出上限时加固工具会报错。对已加密的构建，还需要验证真机能完成加载、初始化和上报。未通过构建对照测试时，服务端应将这类报告标为未验证，硬件验真走 `submitToCollector`。
+
+验签失败时先检查产物、构建种子和密钥版本是否匹配。客户端检测到调试器、Hook 等异常时也会扰动派生密钥，不能单凭失败认定恶意。
 
 材料随二进制分发，逆向者可能提取，加固 MAC 只提高伪造成本。需要硬件级验真的上报请使用 `submitToCollector`。
 
