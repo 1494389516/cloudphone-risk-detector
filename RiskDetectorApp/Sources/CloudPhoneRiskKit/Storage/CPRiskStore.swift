@@ -17,7 +17,8 @@ public enum CPRiskReportFile {
 
     private static let saveLock = NSLock()
 
-    package static func save(_ data: Data, encrypted: Bool, in dir: URL, maxFiles: Int) throws -> URL {
+    @_spi(AppCore)
+    public static func save(_ data: Data, encrypted: Bool, in dir: URL, maxFiles: Int) throws -> URL {
         try saveLock.withLock {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent(filename(encrypted: encrypted))
@@ -155,6 +156,5 @@ public final class CPRiskStore: NSObject {
         }
         return base.appendingPathComponent("CloudPhoneRiskKit/reports", isDirectory: true)
     }
-
 }
 #endif

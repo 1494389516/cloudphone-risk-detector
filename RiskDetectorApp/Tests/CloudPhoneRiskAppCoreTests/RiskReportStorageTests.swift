@@ -1,7 +1,7 @@
 import XCTest
 
 @testable import CloudPhoneRiskAppCore
-@testable import CloudPhoneRiskKit
+@_spi(AppCore) @testable import CloudPhoneRiskKit
 
 final class RiskReportStorageTests: XCTestCase {
     private let fm = FileManager.default

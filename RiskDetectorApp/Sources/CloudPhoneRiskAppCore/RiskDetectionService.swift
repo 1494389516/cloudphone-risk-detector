@@ -1,4 +1,4 @@
-import CloudPhoneRiskKit
+@_spi(AppCore) import CloudPhoneRiskKit
 import Foundation
 
 /// 检测 App 的“后端服务层”：统一封装 start/stop、evaluate、保存与注入能力。
