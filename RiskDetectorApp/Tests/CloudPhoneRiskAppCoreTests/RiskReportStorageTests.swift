@@ -5,19 +5,15 @@ import XCTest
 
 final class RiskReportStorageTests: XCTestCase {
     private let fm = FileManager.default
-    private var base: URL!
     private var reports: URL!
 
     override func setUpWithError() throws {
-        base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        RiskReportStorage.testBaseDirectoryOverride = base
-        reports = try RiskReportStorage.reportsDirectoryURL()
+        reports = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: reports, withIntermediateDirectories: true)
     }
 
     override func tearDownWithError() throws {
-        RiskReportStorage.testBaseDirectoryOverride = nil
-        try fm.removeItem(at: base)
+        try fm.removeItem(at: reports)
     }
 
     func testConcurrentSavesGetDistinctFilenames() {
@@ -47,7 +43,7 @@ final class RiskReportStorageTests: XCTestCase {
         try write("notes.txt", modified: 4)
         try fm.createDirectory(at: file("risk-3.bin"), withIntermediateDirectories: false)
 
-        let listed = RiskReportStorage.list()
+        let listed = RiskReportStorage.list(in: reports)
 
         XCTAssertEqual(listed.map(\.filename), ["risk-2.json", "risk-1.bin"])
         XCTAssertEqual(listed.map(\.isEncrypted), [false, true])
@@ -71,19 +67,19 @@ final class RiskReportStorageTests: XCTestCase {
         try fm.createDirectory(at: file("risk-2.bin"), withIntermediateDirectories: false)
         try fm.createSymbolicLink(at: file("risk-3.bin"), withDestinationURL: file("notes.txt"))
 
-        RiskReportStorage.deleteAll()
+        RiskReportStorage.deleteAll(in: reports)
 
         XCTAssertEqual(try names(), ["notes.txt", "other.bin.meta.json", "risk-2.bin", "risk-3.bin"])
     }
 
     func testDeleteAllRemovesOrphanedSummaries() throws {
         try write("risk-1.bin.meta.json")
-        XCTAssertTrue(RiskReportStorage.list().isEmpty)
-        XCTAssertTrue(RiskReportStorage.hasOrphanedSummaries)
+        XCTAssertTrue(RiskReportStorage.list(in: reports).isEmpty)
+        XCTAssertEqual(RiskReportStorage.orphanedSummaries(in: reports).count, 1)
 
-        RiskReportStorage.deleteAll()
+        RiskReportStorage.deleteAll(in: reports)
 
-        XCTAssertFalse(RiskReportStorage.hasOrphanedSummaries)
+        XCTAssertTrue(RiskReportStorage.orphanedSummaries(in: reports).isEmpty)
         XCTAssertEqual(try names(), [])
     }
 
@@ -95,13 +91,30 @@ final class RiskReportStorageTests: XCTestCase {
         try write("notes.txt", modified: 0)
 
         try CPRiskReportFile.enforceRetention(in: reports, maxFiles: 3)
-        XCTAssertEqual(RiskReportStorage.list().count, 3)
+        XCTAssertEqual(RiskReportStorage.list(in: reports).count, 3)
 
         try CPRiskReportFile.enforceRetention(in: reports, maxFiles: 2)
         XCTAssertEqual(
             try names(),
             ["notes.txt", "risk-2.bin", "risk-2.bin.meta.json", "risk-3.bin", "risk-3.bin.meta.json"]
         )
+    }
+
+    func testSaveKeepsNewReportAfterClockRollback() throws {
+        try write("risk-1.bin", modified: Date().timeIntervalSince1970 + 3600)
+        try write("risk-1.bin.meta.json")
+
+        let saved = try CPRiskReportFile.save(Data([1]), encrypted: true, in: reports, maxFiles: 1)
+
+        XCTAssertEqual(try names(), [saved.lastPathComponent])
+        XCTAssertEqual(try Data(contentsOf: saved), Data([1]))
+    }
+
+    func testRepeatedSavesEnforceLimitOnEveryWrite() throws {
+        for index in 1...3 {
+            let saved = try CPRiskReportFile.save(Data([UInt8(index)]), encrypted: true, in: reports, maxFiles: 1)
+            XCTAssertEqual(try names(), [saved.lastPathComponent])
+        }
     }
 
     func testRetentionIsDisabledForNonPositiveLimit() throws {

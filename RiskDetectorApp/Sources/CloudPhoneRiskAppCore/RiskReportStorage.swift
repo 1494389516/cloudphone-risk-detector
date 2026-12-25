@@ -11,15 +11,6 @@ public struct StoredRiskReport: Sendable, Hashable {
 
 /// 检测 App 的“报告存储层”：负责列举/读取/清空本地报告文件。
 public enum RiskReportStorage {
-  #if DEBUG
-    private static let testOverrideLock = NSLock()
-    private static var _testBaseDirectoryOverride: URL?
-    static var testBaseDirectoryOverride: URL? {
-      get { testOverrideLock.withLock { _testBaseDirectoryOverride } }
-      set { testOverrideLock.withLock { _testBaseDirectoryOverride = newValue } }
-    }
-  #endif
-
   static func resolveBaseDirectory(
     applicationSupportDirectories: [URL],
     cachesDirectories: [URL],
@@ -35,12 +26,6 @@ public enum RiskReportStorage {
   }
 
   public static func reportsDirectoryURL() throws -> URL {
-    #if DEBUG
-      if let testBaseDirectoryOverride {
-        return testBaseDirectoryOverride.appendingPathComponent("reports", isDirectory: true)
-      }
-    #endif
-
     #if os(iOS)
     return try CPRiskStore.shared.directoryURL()
     #else
@@ -147,10 +132,9 @@ public enum RiskReportStorage {
     (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
   }
 
-  private static func orphanedSummaries() -> [URL] {
+  static func orphanedSummaries(in dir: URL) -> [URL] {
     let fm = FileManager.default
-    guard let dir = try? reportsDirectoryURL(),
-          let files = try? fm.contentsOfDirectory(
+    guard let files = try? fm.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]
           ) else { return [] }
     let suffix = ".meta.json"
@@ -164,14 +148,20 @@ public enum RiskReportStorage {
   }
 
   public static var hasOrphanedSummaries: Bool {
-    !orphanedSummaries().isEmpty
+    guard let dir = try? reportsDirectoryURL() else { return false }
+    return !orphanedSummaries(in: dir).isEmpty
   }
 
   public static func deleteAll() {
-    for report in list() {
+    guard let dir = try? reportsDirectoryURL() else { return }
+    deleteAll(in: dir)
+  }
+
+  static func deleteAll(in dir: URL) {
+    for report in list(in: dir) {
       _ = delete(atPath: report.path)
     }
-    for summary in orphanedSummaries() {
+    for summary in orphanedSummaries(in: dir) {
       try? FileManager.default.removeItem(at: summary)
     }
   }
