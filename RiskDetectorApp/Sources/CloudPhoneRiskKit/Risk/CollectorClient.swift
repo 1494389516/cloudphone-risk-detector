@@ -188,7 +188,9 @@ public actor CollectorClient {
     }
 
     private func request(path: String, body: Data) async throws -> Data {
-        let url = configuration.baseURL.appendingPathComponent(path)
+        let url = path.split(separator: "/").reduce(configuration.baseURL) { base, component in
+            base.appendingPathComponent(String(component))
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
