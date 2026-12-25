@@ -176,8 +176,12 @@ public actor CollectorClient {
               let evidenceID = object["evidence_id"] as? String,
               let reportID = object["report_id"] as? String,
               !evidenceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !reportID.isEmpty, reportID == expectedReportID,
-              object["idempotent_replay"] == nil || object["idempotent_replay"] is Bool else {
+              !reportID.isEmpty, reportID == expectedReportID else {
+            throw Error.invalidReceipt
+        }
+        // Foundation also bridges JSON numbers 0 and 1 to Bool.
+        if let replay = object["idempotent_replay"],
+           CFGetTypeID(replay as AnyObject) != CFBooleanGetTypeID() {
             throw Error.invalidReceipt
         }
         return Receipt(

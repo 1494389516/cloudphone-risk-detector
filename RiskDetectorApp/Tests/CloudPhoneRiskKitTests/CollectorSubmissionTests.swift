@@ -104,8 +104,12 @@ final class CollectorSubmissionTests: XCTestCase {
         XCTAssertThrowsError(try CollectorClient.parseReceipt(body, expectedReportID: "other"))
         let blank = Data(#"{"evidence_id":" ","report_id":"r"}"#.utf8)
         XCTAssertThrowsError(try CollectorClient.parseReceipt(blank, expectedReportID: "r"))
-        let malformed = Data(#"{"evidence_id":"e","report_id":"r","idempotent_replay":"true"}"#.utf8)
-        XCTAssertThrowsError(try CollectorClient.parseReceipt(malformed, expectedReportID: "r"))
+        let first = Data(#"{"evidence_id":"e","report_id":"r"}"#.utf8)
+        XCTAssertFalse(try CollectorClient.parseReceipt(first, expectedReportID: "r").idempotentReplay)
+        for value in [#""true""#, "0", "1", "null"] {
+            let malformed = Data(#"{"evidence_id":"e","report_id":"r","idempotent_replay":\#(value)}"#.utf8)
+            XCTAssertThrowsError(try CollectorClient.parseReceipt(malformed, expectedReportID: "r"), value)
+        }
     }
 
     func testReportTimeoutReplaysSameBodyUnderBasePathOnlyOnce() async throws {
