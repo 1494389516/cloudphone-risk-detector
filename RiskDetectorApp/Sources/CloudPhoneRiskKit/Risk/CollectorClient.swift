@@ -52,6 +52,7 @@ public actor CollectorClient {
 
     private let configuration: Configuration
     private let session: URLSession
+    private let ownsSession: Bool
 
     public init(configuration: Configuration, session: URLSession? = nil) throws {
         guard configuration.baseURL.scheme?.lowercased() == "https",
@@ -61,6 +62,7 @@ public actor CollectorClient {
         self.configuration = configuration
         if let session {
             self.session = session
+            self.ownsSession = false
         } else {
             // 默认会话走证书 pinning（全局已配置的 pin 材料），失败硬拒绝：
             // 无 pin 时挑战被取消，Collector 请求失败，绝不回落系统 CA。
@@ -72,6 +74,13 @@ public actor CollectorClient {
                 configuration: cfg,
                 allowsSystemCA: false
             )
+            self.ownsSession = true
+        }
+    }
+
+    deinit {
+        if ownsSession {
+            session.finishTasksAndInvalidate()
         }
     }
 
