@@ -157,9 +157,17 @@ public actor CollectorClient {
         _ = try await request(path: "/attestation/enroll", body: body)
     }
 
-    private func upload(_ envelope: ReportEnvelope) async throws -> Receipt {
+    internal func upload(_ envelope: ReportEnvelope) async throws -> Receipt {
         let body = try envelope.toGrpcRequestBytes(context: configuration.context)
-        let data = try await request(path: "/reports", body: body)
+        let data: Data
+        do {
+            data = try await request(path: "/reports", body: body)
+        } catch let error as URLError where error.code == .timedOut || error.code == .networkConnectionLost {
+            // The Collector may already have consumed the challenge. Replay exactly
+            // once, inside the submission gate, without generating new assertions.
+            try Task.checkCancellation()
+            data = try await request(path: "/reports", body: body)
+        }
         return try Self.parseReceipt(data, expectedReportID: envelope.reportId)
     }
 
@@ -167,7 +175,9 @@ public actor CollectorClient {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let evidenceID = object["evidence_id"] as? String,
               let reportID = object["report_id"] as? String,
-              !evidenceID.isEmpty, !reportID.isEmpty, reportID == expectedReportID else {
+              !evidenceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !reportID.isEmpty, reportID == expectedReportID,
+              object["idempotent_replay"] == nil || object["idempotent_replay"] is Bool else {
             throw Error.invalidReceipt
         }
         return Receipt(
@@ -178,9 +188,7 @@ public actor CollectorClient {
     }
 
     private func request(path: String, body: Data) async throws -> Data {
-        guard let url = URL(string: path, relativeTo: configuration.baseURL)?.absoluteURL else {
-            throw Error.invalidConfiguration
-        }
+        let url = configuration.baseURL.appendingPathComponent(path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout

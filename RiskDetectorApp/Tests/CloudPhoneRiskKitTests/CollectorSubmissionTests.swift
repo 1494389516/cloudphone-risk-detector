@@ -102,6 +102,48 @@ final class CollectorSubmissionTests: XCTestCase {
         XCTAssertTrue(receipt.idempotentReplay)
         XCTAssertEqual(receipt.evidenceID, "e")
         XCTAssertThrowsError(try CollectorClient.parseReceipt(body, expectedReportID: "other"))
+        let blank = Data(#"{"evidence_id":" ","report_id":"r"}"#.utf8)
+        XCTAssertThrowsError(try CollectorClient.parseReceipt(blank, expectedReportID: "r"))
+        let malformed = Data(#"{"evidence_id":"e","report_id":"r","idempotent_replay":"true"}"#.utf8)
+        XCTAssertThrowsError(try CollectorClient.parseReceipt(malformed, expectedReportID: "r"))
+    }
+
+    func testReportTimeoutReplaysSameBodyUnderBasePathOnlyOnce() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ReportTransport.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let context = GrpcReportContext(appId: "app", deviceId: "device", scene: "login")
+        let envelope = try ReportEnvelope.create(
+            payloadData: Data("{}".utf8), reportId: "r", sessionToken: "session", signingKey: "test",
+            attestationKeyId: "key", attestationAssertion: Data([1]), reAttestationAssertion: Data([2]),
+            trustLevel: .hardware, config: .init(signatureVersion: "v3", requireHardwareAttestation: true)
+        )
+        let expected = try envelope.toGrpcRequestBytes(context: context)
+        for (prefix, status, attempts) in [("/risk/v1/", 200, 2), ("/risk/v1", 403, 1), ("", 408, 2)] {
+            let url = try XCTUnwrap(URL(string: "https://collector.invalid" + prefix))
+            let client = try CollectorClient(
+                configuration: .init(baseURL: url, bearerToken: "test", context: context), session: session
+            )
+            ReportTransport.reset(status: status)
+            do {
+                let receipt = try await client.upload(envelope)
+                XCTAssertEqual(status, 200)
+                XCTAssertTrue(receipt.idempotentReplay)
+            } catch CollectorClient.Error.rejected(let code) {
+                XCTAssertEqual(code, 403)
+                XCTAssertEqual(status, 403)
+            } catch let error as URLError {
+                XCTAssertEqual(status, 408)
+                XCTAssertEqual(error.code, .timedOut)
+            }
+            let requests = ReportTransport.requests
+            XCTAssertEqual(requests.count, attempts)
+            for request in requests {
+                XCTAssertEqual(request.url?.path, prefix.isEmpty ? "/reports" : "/risk/v1/reports")
+                XCTAssertEqual(request.httpBody, expected)
+            }
+        }
     }
 
     func testSDKEntryRequiresHTTPSBeforeEnrollment() async throws {
@@ -116,5 +158,53 @@ final class CollectorSubmissionTests: XCTestCase {
             )
             XCTFail("Expected invalidConfiguration")
         } catch CollectorClient.Error.invalidConfiguration {}
+    }
+}
+
+private final class ReportTransport: URLProtocol {
+    private static let lock = NSLock()
+    private static var recorded: [URLRequest] = []
+    private static var status = 200
+
+    static var requests: [URLRequest] { lock.withLock { recorded } }
+
+    static func reset(status: Int) {
+        lock.withLock {
+            recorded = []
+            self.status = status
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var captured = request
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            var body = Data()
+            while true {
+                let count = stream.read(&bytes, maxLength: bytes.count)
+                guard count > 0 else { break }
+                body.append(bytes, count: count)
+            }
+            captured.httpBody = body
+        }
+        let status = Self.lock.withLock {
+            Self.recorded.append(captured)
+            return Self.status == 200 && Self.recorded.count == 1 ? 408 : Self.status
+        }
+        if status == 408 {
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            return
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let receipt = Data(#"{"evidence_id":"e","report_id":"r","idempotent_replay":true}"#.utf8)
+        client?.urlProtocol(self, didLoad: receipt)
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

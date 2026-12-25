@@ -140,6 +140,9 @@ through that acknowledgement. The old envelope-only API is deprecated: callers
 using it must serialize the entire transaction themselves. The Collector rejects
 a second live challenge instead of invalidating the first. On ambiguous network
 failure, retry the identical serialized upload, never create a replacement proof.
+The SDK retries a timed-out or disconnected report POST once with the same body
+before releasing the submission gate. Challenge and enrollment requests are sent
+once. A Collector base URL may include a path prefix such as `/risk/v1/`.
 After an abandoned transaction, wait for challenge expiry before starting again.
 This explicit v3 path generates both App Attest assertions before the envelope MAC:
 primary proof signs SHA256(canonical report bytes), second proof signs SHA256(server
