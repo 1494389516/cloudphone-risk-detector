@@ -40,7 +40,13 @@ k1  = MAC(runtime_material, base_key)
 key = MAC(k1, sha256(signature_input))
 ```
 
-Release 真机构建会把进程的 ASLR 偏移混入 `runtime_material`（`cprisk_derive_effective_signing_key_core_i`），而上报中没有该值，**服务端目前无法独立重算这个密钥**。旧的 v2a 签名有同样的限制。解决前，服务端不能校验加固模式的签名；需要服务端验签的上报请使用 `CollectorClient`。
+Release 真机构建固定把进程的 ASLR 偏移混入 `runtime_material`（`cprisk_derive_effective_signing_key_core_i`），使离线伪造还需要知道当次进程的内存布局。**这是必需的保护，不会移除。**
+
+上报中不含该偏移，服务端因此无法重算密钥，旧的 v2a 签名也是如此。服务端收到 `armor_request_binding_sha256_v1` 上报时：
+
+- 将签名记为“未验证”，既不当作验签通过，也不当作篡改证据。
+- 不要改用基础密钥重试，结果必然不匹配。
+- 不要仅凭这类上报放行敏感操作。需要服务端验签的上报请使用 `CollectorClient`。
 
 ## 验签之后
 
