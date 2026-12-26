@@ -180,7 +180,7 @@ components:
           example: "A1B2C3D4-E5F6-7890-ABCD-EF1234567890"
         sdkVersion:
           type: string
-          description: SDK 版本号（以代码 `Version.current` 为准，当前为 7.3.0）
+          description: SDK 版本号（以代码 `Version.current` 为准，当前为 9.5.0）
           example: "7.3.0"
         scenario:
           type: string
@@ -255,7 +255,7 @@ components:
           description: 应用 ID
         sdk_version:
           type: string
-          description: SDK 版本号（以代码 `Version.current` 为准，当前为 7.3.0）
+          description: SDK 版本号（以代码 `Version.current` 为准，当前为 9.5.0）
         report_id:
           type: string
           description: 报告 ID
