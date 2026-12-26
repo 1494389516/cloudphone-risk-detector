@@ -42,7 +42,16 @@ public enum ArmorRuntimeMaterialDeriver {
             expected: bundle.prf(domain: .anchorTag, input: anchorHash)
         )
 
-        let integrityHash = ArmorWhiteBox.sha256(anchorHash + anchorHash + anchorHash)
+        // At startup the first two integrity reads see the loaded text pages.
+        // Only the third reads the split anchor captured before Pass 12.
+        guard let text = try file.section(segment: "__TEXT", section: "__text") else {
+            throw MachOError.sectionNotFound("__TEXT", "__text")
+        }
+        guard text.size > 0 else {
+            throw MachOError.invalidData("empty __TEXT.__text section")
+        }
+        let textHash = ArmorWhiteBox.sha256(try text.readContent(from: file.data))
+        let integrityHash = ArmorWhiteBox.sha256(textHash + textHash + anchorHash)
         var runtimeInput = Data()
         runtimeInput.append(anchorHash)
         runtimeInput.append(integrityHash)

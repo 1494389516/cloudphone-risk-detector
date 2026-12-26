@@ -188,6 +188,22 @@ def verify_upload_with_base_key(upload, base_key, *, require_hardware=False):
     except ContractError:
         return False
 
+def derive_armor_request_key(runtime_material, base_key, signature_input_bytes):
+    """armor_request_binding_sha256_v1 key; runtime_material is the build's 32-byte material."""
+    if len(runtime_material)!=32: raise ContractError('runtime material must be 32 bytes')
+    k1=bytes.fromhex(legacy_cprisk_mac(runtime_material,base_key))
+    return bytes.fromhex(legacy_cprisk_mac(k1,hashlib.sha256(signature_input_bytes).digest()))
+
+
+def verify_upload_with_armor_material(upload, runtime_material, base_key, *, require_hardware=False):
+    try:
+        value=validate_upload(upload,require_hardware=require_hardware)
+        if value['sig_ver']!='v3': return False
+        key=derive_armor_request_key(runtime_material,base_key,signature_input(value))
+        return verify_upload(value,key,require_hardware=require_hardware)
+    except ContractError:
+        return False
+
 def signature_input(upload):
     fields=[upload['sig_ver'],upload['nonce'],str(upload['ts']),upload['session_token'],upload['report_id'],upload['key_id'],upload.get('field_mapping_version',''),upload.get('attestation_key_id','')]
     if upload['sig_ver']=='v3':

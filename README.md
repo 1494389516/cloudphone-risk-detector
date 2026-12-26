@@ -19,7 +19,7 @@
 
 > ⚠️ 注意：Pass 13（VMProtector / VM 保护）在当前 CLI 中已被禁用，不计入可交付的安全承诺；可交付的加固为 Pass 1–12（或 appstore-safe profile）。不要把“13 Pass”理解为 13 道加固全部可用。
 
-> 🆕 **9.0 已发布**：签名域闭合（v3）、白盒密钥链重建、检测链 HMAC 证明、壳审计收口。含 Breaking 变更（服务端须拒绝旧签名上报），完整清单见 [`CloudPhoneRiskKit_文档/CHANGELOG.md`](CloudPhoneRiskKit_文档/CHANGELOG.md) 的 9.0 条目。另请注意：CI 只做编译、契约检查，以及报告存储和风险评分的回归测试，不覆盖加固链路和真机检测效果。
+> 🆕 **9.0 已发布**：签名域闭合（v3）、白盒密钥链重建、检测链 HMAC 证明、壳审计收口。含 Breaking 变更（服务端须拒绝旧签名上报），完整清单见 [`CloudPhoneRiskKit_文档/CHANGELOG.md`](CloudPhoneRiskKit_文档/CHANGELOG.md) 的 9.0 条目。另请注意：CI 只做编译、契约检查，以及报告存储、风险评分、v3 签名和 Collector 上报的回归测试，不覆盖加固链路和真机检测效果。
 
 ---
 
@@ -138,19 +138,20 @@ flowchart TB
         Engine["RiskDetectionEngine<br/>场景策略 · 组合规则 · 决策树"]
         Report["CPRiskReport<br/>分数 · 等级 · 信号"]
         Store["本地加密存储<br/>历史报告"]
-        Envelope["ReportEnvelope<br/>签名信封"]
+        Envelope["本地信封<br/>加固派生密钥"]
+        Client["CollectorClient<br/>App Attest 双断言 · v3"]
         Kit --> JB & AT & PV & BH & SV
         JB & AT & PV & BH & SV --> Engine
         Engine --> Report
         Report --> Store
-        Report --> Envelope
+        Report --> Envelope & Client
     end
     Armor["cprisk-armor<br/>编译后加固 CLI"] -. "加固二进制" .-> Core["CRiskCore（C 运行时）<br/>完整性校验 · 反调试"]
     Core -. "签名材料" .-> Envelope
-    Envelope --> Server["业务服务端<br/>验签 · 业务决策"]
+    Client --> Server["Collector 服务端<br/>验签 · 校验断言 · 返回回执"]
 ```
 
-> 签名版本：`CollectorClient` 上报流程签发 v3；`buildSecureReportEnvelope` 系列接口（含 `WithAttestation`）目前仍签发 v2a，armor 不可用且未强制要求时降级为 v2d。服务端拒绝旧签名前，须先将这些接口切换到 v3，否则其上报会被拒绝。
+> 服务端验真使用 `submitToCollector`。本地加固信封的派生密钥不含内存偏移，服务端可用对应构建的加固材料重算。详见[服务端 v3 验签说明](CloudPhoneRiskKit_文档/SERVER_V3_VERIFICATION.md)。
 
 ### 信号分类与权重
 
@@ -296,7 +297,7 @@ let kbKit = CPRiskKit.scoped(
 | 检测器超时 / 异常 | 返回 `score=80`（宁可误报不漏过） |
 | PhysicalSensorProbe 冷启 | `pending_prewarm`（score=0，后台预热） |
 | Keychain 不可用 | UserDefaults 降级 → `ephemeral:` 前缀 ID |
-| App Attest 不可用 | 强制模式 throw / 宽松模式降级 HMAC |
+| App Attest 不可用 | Collector 上报抛错，本地信封可显式允许降级 |
 
 ---
 
@@ -375,13 +376,13 @@ SDK 提供标准化的服务端对接规范：
 │   │       ├── Jailbreak/Detectors/ (11)        # 越狱检测器
 │   │       ├── Providers/ (19)                  # 信号 Provider
 │   │       ├── LocalAssessment/                 # 端侧评估 + 场景策略（服务端负责业务决策）
-│   │       ├── Risk/                            # 报告封装 + 签名（v3 / 旧版 v2a、v2d）
+│   │       ├── Risk/                            # 报告封装 + v3 签名
 │   │       ├── Internal/CFF/                    # 源码级控制流平坦化
 │   │       ├── ObjCBridge/                      # Objective-C 桥接层
 │   │       ├── Storage/                         # AES-GCM 加密存储
 │   │       ├── TrustChain/                      # 端侧信任根链
 │   │       └── Util/                            # SVC 直调 / 混淆 / 加密
-│   └── Tests/                                  # 报告存储 + 风险评分回归测试
+│   └── Tests/                                  # 存储、评分、签名及 Collector 回归测试
 │
 ├── contracts/                                  # 端云协议定义 + 生成与架构检查脚本
 ├── experiments/                                # VM 与指令保护实验
@@ -419,20 +420,32 @@ SDK 提供标准化的服务端对接规范：
 
 ### 快速开始
 
+在 Xcode 开启 App Attest 能力，配置配对 Collector 的 HTTPS 地址和证书公钥摘要。业务侧提供会话凭据与签名密钥。只做本地检测时，调用 `evaluateAsync` 即可。
+
 ```swift
+import Foundation
 import CloudPhoneRiskKit
 
-// 1. 启动
-CPRiskKit.shared.start()
+// App 启动时调用一次，pins 由宿主配置，格式为 sha256/<Base64 编码的 SPKI 摘要>。
+func startRiskKit(pins: [String]) {
+    CPRiskKit.configurePinnedCertificateHashes(pins)
+    CPRiskKit.shared.start()
+}
 
-// 2. 评估
-let report = CPRiskKit.shared.evaluate(scenario: .payment)
-print(report.riskLevel)   // .low / .medium / .high
-print(report.action)      // .allow / .challenge / .block
-
-// 3. 安全上报
-let envelope = try CPRiskKit.shared.buildSecureReportEnvelope(report: report)
+func submitPaymentReport(
+    collectorURL: URL, bearerToken: String, appId: String,
+    sessionToken: String, signingKey: String, keyId: String
+) async throws -> CollectorClient.Receipt {
+    let report = await CPRiskKit.shared.evaluateAsync(scenario: .payment)
+    return try await CPRiskKit.shared.submitToCollector(
+        report: report, collectorURL: collectorURL, bearerToken: bearerToken,
+        appId: appId, sessionToken: sessionToken, signingKey: signingKey,
+        keyId: keyId, scene: "payment"
+    )
+}
 ```
+
+首次上报先注册 App Attest 密钥，再获取一次性挑战。SDK 收到与报告 ID 匹配的回执后返回。设备不支持 App Attest、注册或断言失败时，调用会抛错。回执只确认 Collector 已接收报告，业务放行由服务端决定。
 
 ### Objective-C 接入
 
@@ -466,7 +479,7 @@ cd RiskDetectorApp && xcodebuild \
 
 ## 验证范围
 
-原有测试套件已移除，目前仅恢复报告存储和风险评分的回归测试（`swift test --package-path RiskDetectorApp`）。CI 执行这些测试、SDK／加固工具编译、Xcode 工程构建及生成契约一致性检查；加固变换、运行时解密、VM 路径和真机检测准确性不在测试范围内。历史版本中的测试统计不代表当前覆盖范围。
+原有测试套件已移除，目前覆盖报告存储、风险评分、v3 签名和 Collector 上报的回归测试（`swift test --package-path RiskDetectorApp`）。CI 执行这些测试、SDK／加固工具编译、Xcode 工程构建及生成契约一致性检查；加固变换、运行时解密、VM 路径和真机检测准确性不在测试范围内。历史版本中的测试统计不代表当前覆盖范围。
 
 ---
 

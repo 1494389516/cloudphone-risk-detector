@@ -50,7 +50,7 @@
 | 指标 | 目标 (旗舰) | 目标 (低端) | 说明 |
 |------|-----------|-----------|------|
 | Envelope 构建耗时 | ≤ 10 ms | ≤ 25 ms | HMAC 签名 + JSON 序列化 |
-| Armor 签名 (v2a) | ≤ 5 ms | ≤ 15 ms | `cprisk_sign_with_derived_key` |
+| Armor 签名 (v3) | ≤ 5 ms | ≤ 15 ms | `cprisk_sign_with_derived_key` |
 | Payload 大小 | ≤ 8 KB | ≤ 12 KB | 典型报告 payload |
 
 ### 4. 单项检测器性能

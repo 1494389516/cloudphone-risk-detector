@@ -23,7 +23,7 @@
 ## 2. 三分钟验证
 
 > ⚠️ 历史记录：下文 `swift test` 命令与“1041 tests”基线结果为测试移除前（2026-10-04 之前）的记录，
-> 原测试套件已移除，不可复现；CI 目前只跑报告存储和风险评分测试。当前可运行的检查见 `contracts/README.md`（生成契约检查、架构门禁）。
+> 原测试套件已移除，不可复现；CI 目前只跑报告存储、风险评分、v3 签名和 Collector 上报测试。当前可运行的检查见 `contracts/README.md`（生成契约检查、架构门禁）。
 
 在仓库根目录执行（历史记录，已不可复现）：
 
@@ -51,26 +51,7 @@ Executed 1041 tests, with 4 tests skipped and 0 failures
 
 ### Swift
 
-```swift
-import CloudPhoneRiskKit
-
-CPRiskKit.shared.start()
-
-let report = CPRiskKit.shared.evaluate(scenario: .payment)
-
-switch report.action {
-case .allow:
-    break
-case .challenge:
-    // 触发短信、人脸、App Attest 或服务端挑战
-    break
-case .block:
-    // 拦截高风险请求
-    break
-}
-
-let envelope = try CPRiskKit.shared.buildSecureReportEnvelope(report: report)
-```
+按 [README 快速开始](../README.md#快速开始) 配置证书固定和 App Attest。通过 `CPRiskKit.shared.evaluateAsync(scenario:)` 获取本地报告，需要服务端验真时调用 `CPRiskKit.shared.submitToCollector` 并等待对应报告的回执。
 
 ### Objective-C
 
@@ -161,7 +142,7 @@ CPRiskKitObjCBridge *bridge = [[CPRiskKitObjCBridge alloc] init];
 - [ ] 检查 `CloudPhoneRiskKit_文档/INTEGRATION_GUIDE.md` 中示例 GitHub URL、版本号、Release 地址是否为真实发布地址。
 - [ ] 提供最小 Demo App 运行截图或录屏，展示 start/evaluate/report 三步。
 - [ ] 在 README 中保留“检测结果是风险信号，不是绝对防护”的边界声明。
-- [ ] 提供 CI badge 或最少提供最近一次检查摘要（注意：CI 只跑报告存储和风险评分测试；摘要应写明测试范围，并列出生成契约/架构门禁等检查）。
+- [ ] 提供 CI badge 或最少提供最近一次检查摘要（注意：CI 只跑报告存储、风险评分、v3 签名和 Collector 上报测试；摘要应写明测试范围，并列出生成契约/架构门禁等检查）。
 - [ ] 明确 App Store Safe / Enhanced / Research / Armored Release 四种模式的默认开关。
 
 ### 推荐

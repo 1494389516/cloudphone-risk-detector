@@ -286,8 +286,10 @@ extension ReportEnvelope {
             "api_chain": "json_serialization+cryptokit_sha256",
             "route": "report_envelope->grpc_payload",
             "payload_sha256_match": payloadShaMatches ? "1" : "0",
-            "binding_mode": Self.signatureBindingMode(for: sigVer),
-            "binding_fields": "sigVer,nonce,ts,sessionToken,reportId,keyId,fieldMappingVersion,attestationKeyId,payloadCanonical",
+            "binding_mode": Self.signatureBindingMode(for: sigVer, envelopeBindingMode: bindingMode),
+            "binding_fields": sigVer == "v3"
+                ? "sigVer,nonce,ts,sessionToken,reportId,keyId,fieldMappingVersion,attestationKeyId,trustLevel,attestationAssertionSha256,reAttestationAssertionSha256,payloadCanonical"
+                : "sigVer,nonce,ts,sessionToken,reportId,keyId,fieldMappingVersion,attestationKeyId,payloadCanonical",
             "attestation_pair_state": Self.attestationPairState(
                 attestationKeyId: attestationKeyId,
                 attestationAssertion: attestationAssertion
@@ -313,8 +315,12 @@ extension ReportEnvelope {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func signatureBindingMode(for signatureVersion: String) -> String {
+    private static func signatureBindingMode(for signatureVersion: String, envelopeBindingMode: String?) -> String {
         switch signatureVersion {
+        case "v3" where envelopeBindingMode == "armor_request_binding_sha256_v1":
+            return "armor_runtime_derived_request_bound"
+        case "v3" where envelopeBindingMode == "plain_hmac_fallback_v1":
+            return "degraded_base_key_request_bound"
         case "v2h":
             return "hkdf_derived_request_bound"
         case "v2a":

@@ -59,7 +59,8 @@ public enum AppAttestSigner {
     }
     public typealias ChallengeProvider = @Sendable () async throws -> EnrollmentChallenge
     public typealias EnrollmentSubmitter = @Sendable (String, Data, String) async throws -> Void
-    private static var enrollment: (ChallengeProvider, EnrollmentSubmitter)?
+    internal typealias Enrollment = (challenge: ChallengeProvider, submit: EnrollmentSubmitter)
+    private static var enrollment: Enrollment?
 
     public static func configureEnrollment(challenge: @escaping ChallengeProvider, submit: @escaping EnrollmentSubmitter) {
         lock.withLock { enrollment = (challenge, submit) }
@@ -88,14 +89,48 @@ public enum AppAttestSigner {
         keyId: String, challenge: ChallengeProvider,
         submit: (ReportEnvelope) async throws -> Void
     ) async throws {
+        try await submitCollectorReport(
+            payloadData: payloadData, reportId: reportId, sessionToken: sessionToken,
+            signingKey: signingKey, keyId: keyId, fieldMapping: nil,
+            attestation: .device(), challenge: challenge, submit: submit
+        )
+    }
+
+    /// Keep enrollment callbacks scoped to the client that owns the authenticated request.
+    internal struct CollectorAttestation {
+        let resolveKey: () async throws -> String
+        let generateAssertion: (String, Data) async throws -> Data
+
+        static func device(enrollment: Enrollment? = nil) -> Self {
+            Self(
+                resolveKey: {
+                    guard isSupported else { throw AppAttestError.hardwareTrustUnsupported }
+                    return try await getOrCreateKeyId(enrollment: enrollment)
+                },
+                generateAssertion: { key, hash in
+                    try await DCAppAttestService.shared.generateAssertion(key, clientDataHash: hash)
+                }
+            )
+        }
+    }
+
+    internal static func submitCollectorReport(
+        payloadData: Data, reportId: String, sessionToken: String, signingKey: String,
+        keyId: String, fieldMapping: PayloadFieldMapping?, attestation: CollectorAttestation,
+        challenge: ChallengeProvider, submit: (ReportEnvelope) async throws -> Void
+    ) async throws {
         await uploadGate.acquire()
         do {
             try Task.checkCancellation()
+            // Complete enrollment first. The Collector permits only one live challenge.
+            let key = try await attestation.resolveKey()
             let fresh = try await challenge()
             guard !fresh.id.isEmpty else { throw AppAttestError.invalidServerChallenge }
-            let envelope = try await createCollectorEnvelope(payloadData: payloadData,
-                reportId: reportId, sessionToken: sessionToken, signingKey: signingKey,
-                keyId: keyId, serverChallenge: fresh.bytes)
+            let envelope = try await createCollectorEnvelope(
+                payloadData: payloadData, reportId: reportId, sessionToken: sessionToken,
+                signingKey: signingKey, keyId: keyId, serverChallenge: fresh.bytes,
+                fieldMapping: fieldMapping, attestationKeyId: key, attestation: attestation
+            )
             try await submit(envelope)
             await uploadGate.release()
         } catch {
@@ -104,8 +139,7 @@ public enum AppAttestSigner {
         }
     }
 
-    /// Explicit v3 Collector path; all proofs exist BEFORE the envelope is signed.
-    /// Challenge bytes come from POST /reports/challenge and are single-use.
+    /// Challenge bytes come from POST /attestation/challenge and are single-use.
     @available(*, deprecated, message: "Use submitCollectorReport to serialize through upload acknowledgement")
     public static func createCollectorEnvelope(
         payloadData: Data, reportId: String, sessionToken: String, signingKey: String,
@@ -113,20 +147,35 @@ public enum AppAttestSigner {
     ) async throws -> ReportEnvelope {
         guard isSupported else { throw AppAttestError.hardwareTrustUnsupported }
         guard serverChallenge.count >= 32 else { throw AppAttestError.invalidServerChallenge }
-        let attestationKeyId = try await resolveKeyId()
-        let config = ReportEnvelope.Config(signatureVersion: "v3", requireHardwareAttestation: true)
-        let draft = try ReportEnvelope.create(payloadData: payloadData, reportId: reportId,
-            sessionToken: sessionToken, signingKey: signingKey, keyId: keyId,
-            attestationKeyId: attestationKeyId, config: config)
-        let canonical = Data(try draft.canonicalPayloadString().utf8)
-        let assertion = try await DCAppAttestService.shared.generateAssertion(
-            attestationKeyId, clientDataHash: Data(SHA256.hash(data: canonical)))
-        let freshAssertion = try await DCAppAttestService.shared.generateAssertion(
-            attestationKeyId, clientDataHash: Data(SHA256.hash(data: serverChallenge)))
-        return try ReportEnvelope.create(payloadData: payloadData, reportId: reportId,
-            sessionToken: sessionToken, signingKey: signingKey, keyId: keyId,
+        let key = try await resolveKeyId()
+        return try await createCollectorEnvelope(
+            payloadData: payloadData, reportId: reportId, sessionToken: sessionToken,
+            signingKey: signingKey, keyId: keyId, serverChallenge: serverChallenge,
+            fieldMapping: nil, attestationKeyId: key, attestation: .device()
+        )
+    }
+
+    private static func createCollectorEnvelope(
+        payloadData: Data, reportId: String, sessionToken: String, signingKey: String,
+        keyId: String, serverChallenge: Data, fieldMapping: PayloadFieldMapping?,
+        attestationKeyId: String, attestation: CollectorAttestation
+    ) async throws -> ReportEnvelope {
+        guard serverChallenge.count >= 32 else { throw AppAttestError.invalidServerChallenge }
+        let canonical = try ReportEnvelope.canonicalPayloadData(from: payloadData, fieldMapping: fieldMapping)
+        let assertion = try await attestation.generateAssertion(
+            attestationKeyId, Data(SHA256.hash(data: canonical)))
+        let freshAssertion = try await attestation.generateAssertion(
+            attestationKeyId, Data(SHA256.hash(data: serverChallenge)))
+        guard !assertion.isEmpty, !freshAssertion.isEmpty else {
+            throw ReportEnvelope.ReportEnvelopeError.attestationIncomplete
+        }
+        return try ReportEnvelope.create(
+            payloadData: payloadData, reportId: reportId, sessionToken: sessionToken,
+            signingKey: signingKey, keyId: keyId, fieldMapping: fieldMapping,
             attestationKeyId: attestationKeyId, attestationAssertion: assertion,
-            reAttestationAssertion: freshAssertion, trustLevel: .hardware, config: config)
+            reAttestationAssertion: freshAssertion, trustLevel: .hardware,
+            config: .init(signatureVersion: "v3", requireHardwareAttestation: true)
+        )
     }
 
     // MARK: - Key Management
@@ -135,11 +184,11 @@ public enum AppAttestSigner {
     private static let keychainAccount = "attestation_key_id.server_enrolled.v2"
     private static let lock = NSLock()  // NSLock: Keychain I/O inside lock
 
-    private static func getOrCreateKeyId() async throws -> String {
+    private static func getOrCreateKeyId(enrollment: Enrollment? = nil) async throws -> String {
         await initializationGate.acquire()
         do {
             try Task.checkCancellation()
-            let value = try await initializeKeyId()
+            let value = try await initializeKeyId(enrollment: enrollment)
             await initializationGate.release()
             return value
         } catch {
@@ -148,21 +197,21 @@ public enum AppAttestSigner {
         }
     }
 
-    private static func initializeKeyId() async throws -> String {
+    private static func initializeKeyId(enrollment: Enrollment?) async throws -> String {
         if let existing = try loadKeyId() {
             return existing
         }
-        guard let handlers = lock.withLock({ enrollment }) else {
+        guard let handlers = enrollment ?? lock.withLock({ Self.enrollment }) else {
             throw AppAttestError.enrollmentNotConfigured
         }
-        let challenge = try await handlers.0()
+        let challenge = try await handlers.challenge()
         guard !challenge.id.isEmpty, challenge.bytes.count >= 32 else {
             throw AppAttestError.invalidServerChallenge
         }
         let keyId = try await DCAppAttestService.shared.generateKey()
         let clientDataHash = SHA256.hash(data: challenge.bytes)
         let attestation = try await DCAppAttestService.shared.attestKey(keyId, clientDataHash: Data(clientDataHash))
-        try await handlers.1(keyId, attestation, challenge.id)
+        try await handlers.submit(keyId, attestation, challenge.id)
         switch try saveKeyId(keyId) {
         case .saved: return keyId
         case .existing(let winner): return winner

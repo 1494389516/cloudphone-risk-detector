@@ -208,6 +208,9 @@ public final class CPRiskKit: NSObject {
         }
     }
 
+    /// 仅构建信封。服务端验真请使用 `submitToCollector`。
+    /// v3 信封签名后不能再附加断言，传入 `attestationKeyId` 会抛出 `attestationIncomplete`；
+    /// 需要 App Attest 时请使用 `buildSecureReportEnvelopeWithAttestation`。
     public func buildSecureReportEnvelope(
         report: CPRiskReport, sessionToken: String, signingKey: String,
         keyId: String = "k1", attestationKeyId: String? = nil, requireArmor: Bool = true

@@ -110,7 +110,8 @@ runtime-derived key through `verify_upload`, never a static-key fallback.
 ## Remaining external gates
 
 `.github/workflows/fusion-contract.yml` checks generated contracts, compiles the
-SDK and armor tools, and builds the Xcode app for iOS Simulator. It does not run test suites.
+SDK and armor tools, builds the Xcode app for iOS Simulator, and runs the storage,
+scoring and envelope-signing tests.
 Real-device App Attest/armor checks still require
 physical Apple hardware and an authorized application environment. No Detector or
 threshold changes are included. Collector integration is implemented in the paired
@@ -118,7 +119,13 @@ Agent PR rather than exposing its credentials to the SDK or Agent tools.
 
 ## Collector App Attest enrollment and fresh assertion path
 
-Configure `AppAttestSigner.configureEnrollment(challenge:submit:)` with authenticated
+Use `CPRiskKit.shared.submitToCollector` for server verification. AppCore delegates
+to the same method. The client completes enrollment before requesting the report
+challenge, signs the mapped payload and fresh challenge using the same key, and
+requires a receipt for the submitted report ID. An unavailable App Attest service
+or a failed proof aborts submission.
+
+For a custom transport, configure `AppAttestSigner.configureEnrollment(challenge:submit:)` with authenticated
 Collector callbacks. The challenge callback obtains an enrollment challenge and
 returns its ID plus decoded base64 bytes. The submit callback sends the exact
 `attestKey` object, key ID and challenge ID, and throws unless the Collector accepts
@@ -133,12 +140,16 @@ through that acknowledgement. The old envelope-only API is deprecated: callers
 using it must serialize the entire transaction themselves. The Collector rejects
 a second live challenge instead of invalidating the first. On ambiguous network
 failure, retry the identical serialized upload, never create a replacement proof.
+The SDK retries a timed-out or disconnected report POST once with the same body
+before releasing the submission gate. Challenge and enrollment requests are sent
+once. A Collector base URL may include a path prefix such as `/risk/v1/`.
 After an abandoned transaction, wait for challenge expiry before starting again.
 This explicit v3 path generates both App Attest assertions before the envelope MAC:
 primary proof signs SHA256(canonical report bytes), second proof signs SHA256(server
 challenge bytes). Send via the normal `toGrpcRequestBytes(context:)` transport.
 The Collector consumes challenge, increasing counter and evidence in one transaction.
-Do not use the armor-only v2a path against a static-key Collector acceptance policy.
+Do not use the armor-derived v3 path (`armor_request_binding_sha256_v1`) against a static-key Collector acceptance policy;
+verify it with the build's runtime material via `verify_upload_with_armor_material`.
 
 The server pins the operator-provided Apple App Attestation Root CA, validates the
 certificate chain, nonce extension, App ID, counter=0, key ID, environment and COSE
@@ -156,7 +167,7 @@ The Collector rejects collisions at every decoded dictionary and enforces depth
 16 and payload size 1 MiB. Do not reuse a top-level version for recursive mapping.
 
 Keychain reads/writes fail closed with OSStatus; a report fixes one enrolled key
-for both assertions. This change does not restore the removed SDK test targets.
+for both assertions.
 
 `CollectorClient` is now the application transport boundary: it configures authenticated
 App Attest enrollment, requests assertion challenges, sends the exact v3 HTTP contract
