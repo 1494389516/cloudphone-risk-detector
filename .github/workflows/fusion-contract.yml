@@ -1,6 +1,3 @@
-# Tests cover report storage and risk scoring only. Green CI does NOT mean the
-# armor transforms, runtime decryption, VM paths, or on-device detection
-# accuracy are functionally correct.
 name: Build and contract generation
 on:
   pull_request:
@@ -16,6 +13,8 @@ jobs:
         run: python3 contracts/generate.py --check
       - name: Build armor tools
         run: swift build --package-path cprisk-armor
+      - name: Pass 13 metadata and policy tests
+        run: swift test --package-path cprisk-armor
       - name: Compile armor runtimes for arm64e
         run: >-
           xcrun --sdk iphoneos clang -arch arm64e -miphoneos-version-min=14.0
@@ -34,7 +33,7 @@ jobs:
           build CODE_SIGNING_ALLOWED=NO
       - name: Build SDK libraries
         run: swift build --package-path RiskDetectorApp
-      - name: Report storage and risk scoring tests
+      - name: SDK tests
         run: swift test --package-path RiskDetectorApp
       - name: Adapter configuration source gates
         run: python3 contracts/check_adapter_configuration_source.py

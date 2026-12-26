@@ -67,7 +67,7 @@ extension VMSelfExpectInjector {
                 + "with CPSV v2 self-expect injection. Rebuild without Pass 6 or use the CPSV v1 span-map path."
             )
         }
-        let boundaries = try v2FunctionStarts(file: file, base: textSegment.vmAddress)
+        let boundaries = try file.functionStarts(base: textSegment.vmAddress)
         var offsets: [UInt64] = []
         for range in layout.ranges {
             let matches = symbols.filter {
@@ -109,14 +109,16 @@ extension VMSelfExpectInjector {
                       symbolVMAddresses: layout.ranges.map(\.address), fileOffsets: offsets,
                       source: .cpsvV2)
     }
+}
 
+extension MachOFile {
     /// LC_FUNCTION_STARTS supplies independent start/bounds checks, never the
     /// function lengths (those must come from the trusted final linker map).
     /// Pass 6 preserves LC_FUNCTION_STARTS, but if an older / differently
     /// stripped image lacks it, CPSV v2 fails closed here with a conflict
     /// error instead of guessing boundaries.
-    private static func v2FunctionStarts(file: MachOFile, base: UInt64) throws -> [UInt64] {
-        let commands = file.loadCommands.filter { $0.cmd == LoadCommand.LC_FUNCTION_STARTS }
+    package func functionStarts(base: UInt64) throws -> [UInt64] {
+        let commands = loadCommands.filter { $0.cmd == LoadCommand.LC_FUNCTION_STARTS }
         guard commands.count == 1 else {
             throw MachOError.invalidData(
                 "CPSV v2 requires exactly one LC_FUNCTION_STARTS (found \(commands.count)). "
@@ -124,26 +126,28 @@ extension VMSelfExpectInjector {
                 + "do not use CPSV v2 on this image."
             )
         }
-        guard let command = Int(exactly: commands[0].offset), command <= file.data.count,
-              file.data.count - command >= 16 else { throw MachOError.invalidData("CPSV v2 function starts command outside file") }
-        guard try file.readUInt32(at: command + 4) == 16 else { throw MachOError.invalidData("CPSV v2 malformed function starts command") }
-        let offset = Int(try file.readUInt32(at: command + 8)), size = Int(try file.readUInt32(at: command + 12))
-        guard offset <= file.data.count, size <= file.data.count - offset else { throw MachOError.invalidData("CPSV v2 function starts outside file") }
+        guard let command = Int(exactly: commands[0].offset), command <= data.count,
+              data.count - command >= 16 else { throw MachOError.invalidData("Function starts command outside file") }
+        guard try readUInt32(at: command + 4) == 16 else { throw MachOError.invalidData("Malformed function starts command") }
+        let offset = Int(try readUInt32(at: command + 8)), size = Int(try readUInt32(at: command + 12))
+        guard offset <= data.count, size <= data.count - offset else { throw MachOError.invalidData("Function starts outside file") }
         var pos = offset, address = base, starts: [UInt64] = []
         while pos < offset + size {
             var delta: UInt64 = 0, shift = 0
             while true {
-                guard pos < offset + size, shift < 64 else { throw MachOError.invalidData("CPSV v2 truncated/overflow ULEB") }
-                let byte = file.data[pos]; pos += 1
-                guard shift != 63 || byte <= 1 else { throw MachOError.invalidData("CPSV v2 ULEB overflow") }
+                guard pos < offset + size, shift < 64 else { throw MachOError.invalidData("Truncated/overflow function starts ULEB") }
+                let byte = data[pos]
+                pos += 1
+                guard shift != 63 || byte <= 1 else { throw MachOError.invalidData("Function starts ULEB overflow") }
                 delta |= UInt64(byte & 0x7f) << shift
                 if byte & 0x80 == 0 { break }
                 shift += 7
             }
             if delta == 0 { return starts }
-            guard delta <= UInt64.max - address else { throw MachOError.invalidData("CPSV v2 address overflow") }
-            address += delta; starts.append(address)
+            guard delta <= UInt64.max - address else { throw MachOError.invalidData("Function starts address overflow") }
+            address += delta
+            starts.append(address)
         }
-        throw MachOError.invalidData("CPSV v2 missing function starts terminator")
+        throw MachOError.invalidData("Missing function starts terminator")
     }
 }

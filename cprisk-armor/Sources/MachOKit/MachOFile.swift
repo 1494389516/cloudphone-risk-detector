@@ -348,6 +348,17 @@ public final class MachOFile {
         try segments().first { $0.name == name }
     }
 
+    /// Keep multi-section updates atomic when a later section cannot fit.
+    package func withRollbackOnError(_ update: () throws -> Void) throws {
+        let original = (data, header, loadCommands)
+        do {
+            try update()
+        } catch {
+            (data, header, loadCommands) = original
+            throw error
+        }
+    }
+
     public func section(segment segName: String, section secName: String) throws -> Section? {
         try self.segment(named: segName)?.sections.first { $0.sectionName == secName }
     }
