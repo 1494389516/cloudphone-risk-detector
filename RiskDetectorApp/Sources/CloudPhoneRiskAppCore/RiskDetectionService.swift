@@ -1,4 +1,4 @@
-import CloudPhoneRiskKit
+@_spi(AppCore) import CloudPhoneRiskKit
 import Foundation
 
 /// 检测 App 的“后端服务层”：统一封装 start/stop、evaluate、保存与注入能力。
@@ -64,14 +64,13 @@ public final class RiskDetectionService {
         return path
 #else
         guard let dir = try? RiskReportStorage.reportsDirectoryURL() else { return nil }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // 与 iOS 一致：始终加密落盘（AES-GCM，密钥在 Keychain）。
         // 加密失败（如无可用密钥）时返回 nil，绝不回退为明文 `.json` 落盘。
-        let filename = CPRiskReportFile.filename(encrypted: true)
-        let url = dir.appendingPathComponent(filename)
         do {
             let encrypted = try report.encryptedData()
-            try encrypted.write(to: url, options: [.atomic])
+            let url = try CPRiskReportFile.save(
+                encrypted, encrypted: true, in: dir, maxFiles: config.storeMaxFiles
+            )
             if let dto = RiskReportMapper.dto(from: report.unencryptedPayloadData(prettyPrinted: false)) {
                 RiskReportSummaryIO.writeMeta(for: dto, reportPath: url.path)
             }

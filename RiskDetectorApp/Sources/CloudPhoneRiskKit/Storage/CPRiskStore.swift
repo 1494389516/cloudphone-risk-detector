@@ -14,6 +14,55 @@ public enum CPRiskReportFile {
         let pattern = #"^risk-(?:[0-9]+|\#(timestamp))(?:-\#(uuid))?\.(?:bin|json)\z"#
         return name.range(of: pattern, options: .regularExpression) != nil
     }
+
+    private static let saveLock = NSLock()
+
+    @_spi(AppCore)
+    public static func save(_ data: Data, encrypted: Bool, in dir: URL, maxFiles: Int) throws -> URL {
+        try saveLock.withLock {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(filename(encrypted: encrypted))
+            #if os(iOS)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            #else
+            try data.write(to: url, options: [.atomic])
+            #endif
+            try enforceRetention(in: dir, maxFiles: maxFiles, keeping: url)
+            return url
+        }
+    }
+
+    static func enforceRetention(in dir: URL, maxFiles: Int, keeping saved: URL? = nil) throws {
+        guard maxFiles > 0 else { return }
+        let fm = FileManager.default
+        let items = try fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ).filter { url in
+            guard isReport(url.lastPathComponent) else { return false }
+            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }
+        guard items.count > maxFiles else { return }
+        // A clock rollback or equal timestamps can make the latest save look oldest.
+        let candidates = items.filter { $0.lastPathComponent != saved?.lastPathComponent }
+        let sorted = try candidates.sorted { a, b in
+            let ad = (try a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let bd = (try b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return ad < bd
+        }
+        for url in sorted.prefix(items.count - maxFiles) {
+            do {
+                try fm.removeItem(at: url)
+                let summary = url.appendingPathExtension("meta.json")
+                if (try? summary.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                    try fm.removeItem(at: summary)
+                }
+            } catch {
+                Logger.log("store.retention: failed to remove \(url.lastPathComponent) error=\(error.localizedDescription)")
+            }
+        }
+    }
 }
 
 #if os(iOS)
@@ -45,11 +94,7 @@ public final class CPRiskStore: NSObject {
     public func save(_ report: CPRiskReport, error: NSErrorPointer) -> String? {
         do {
             let base = try directoryURL()
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-
             let encrypted = encryptionEnabled
-            let filename = CPRiskReportFile.filename(encrypted: encrypted)
-            let url = base.appendingPathComponent(filename)
 
             let data: Data
             if encrypted {
@@ -58,9 +103,7 @@ public final class CPRiskStore: NSObject {
                 data = report.unencryptedPayloadData(prettyPrinted: true)
             }
 
-            try data.write(to: url, options: [.atomic])
-            try applyFileProtection(url: url)
-            try enforceRetention(in: base, maxFiles: maxFiles)
+            let url = try CPRiskReportFile.save(data, encrypted: encrypted, in: base, maxFiles: maxFiles)
 
             #if DEBUG
             Logger.log("store.save: path=\(url.path) bytes=\(data.count) encrypted=\(encrypted)")
@@ -112,40 +155,6 @@ public final class CPRiskStore: NSObject {
             throw NSError(domain: "CloudPhoneRiskKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "applicationSupportDirectory unavailable"])
         }
         return base.appendingPathComponent("CloudPhoneRiskKit/reports", isDirectory: true)
-    }
-
-    private func applyFileProtection(url: URL) throws {
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
-    }
-
-    private func enforceRetention(in dir: URL, maxFiles: Int) throws {
-        guard maxFiles > 0 else { return }
-        let fm = FileManager.default
-        let items = try fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ).filter { url in
-            guard CPRiskReportFile.isReport(url.lastPathComponent) else { return false }
-            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-        }
-        let sorted = try items.sorted { a, b in
-            let ad = (try a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let bd = (try b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return ad < bd
-        }
-        if sorted.count <= maxFiles { return }
-        for url in sorted.prefix(sorted.count - maxFiles) {
-            do {
-                try fm.removeItem(at: url)
-                let summary = url.appendingPathExtension("meta.json")
-                if (try? summary.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
-                    try fm.removeItem(at: summary)
-                }
-            } catch {
-                Logger.log("store.retention: failed to remove \(url.lastPathComponent) error=\(error.localizedDescription)")
-            }
-        }
     }
 }
 #endif
