@@ -5,12 +5,12 @@ All notable changes to CloudPhoneRiskKit will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> 版本真相：当前代码 `Version.current` = **9.0.0**（`RiskDetectorApp/Sources/CloudPhoneRiskKit/Risk/RiskReport.swift`）。
+> 版本真相：当前代码 `Version.current` = **9.5.0**（`RiskDetectorApp/Sources/CloudPhoneRiskKit/Risk/RiskReport.swift`）。
 > 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；原测试套件已移除，现有报告存储、风险评分、v3 签名和 Collector 上报的回归测试。
 
-## [Unreleased]
+## [9.5] - 2026-12-26
 
-> **Breaking**：`buildSecureReportEnvelope` 系列接口改为签发 v3（此前签发 v2a，未加固时为 v2d）。发布新版 SDK 前，服务端须先支持 v3 验签，见 [SERVER_V3_VERIFICATION.md](SERVER_V3_VERIFICATION.md)。
+> **Breaking**：`buildSecureReportEnvelope` 系列接口改为签发 v3（此前签发 v2a，未加固时为 v2d）。发布新版 SDK 前，服务端须先支持 v3 验签，见 [SERVER_V3_VERIFICATION.md](SERVER_V3_VERIFICATION.md)。使用 `textSegmentHashReference` 时，须为 `9.5.0` 下发新的参考哈希。
 
 ### Changed
 
@@ -20,6 +20,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 签名密钥来源由 `binding_mode` 标明，不再通过 `v2a` / `v2d` 版本号区分。
 - 对这些接口返回的信封调用 `withAttestation` / `withTrustLevel` / `withReAttestationAssertion` 不再生效；向 `buildSecureReportEnvelope` 传入 `attestationKeyId` 会抛出 `attestationIncomplete`。需要断言时请使用 `buildSecureReportEnvelopeWithAttestation`。
 - 远程配置 `enableEnvelopeSignatureV2` 不再影响签名版本，仅为兼容解析而保留。
+
+### Fixed
+
+- 历史页找不到已保存的报告、旧报告被提前清理；报告读取失败时提示用户。
+- 设备时间回拨后保存新报告，不再误删刚写入的文件；macOS 保存入口遵守保留上限。
+- Collector 地址保留路径前缀；超时或断连时用同一请求体重试一次；严格校验回执字段类型。
+- `ArmorRuntimeMaterialDeriver` 按加固后的最终代码段计算 Pass 12 构建的验签材料。
+
+### Added
+
+- 报告存储、风险评分、v3 签名和 Collector 上报回归测试，并接入 CI。
+
+### Removed
+
+- `experiments/` 中不再使用的历史实验与验证文件。
 
 ## [9.0] - 2026-10-15
 
