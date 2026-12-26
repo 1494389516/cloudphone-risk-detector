@@ -4,7 +4,6 @@
 # partial: bytecode/metadata only (no __text patch); original native code still executes.
 # never: excluded (wins over full/partial if duplicated)
 # These lists express policy intent, not measured production protection status.
-# LLVM IR-VMP is a separate isolated experiment; see experiments/ir-vmp/PROTECTION_SCOPE.md.
 #
 # ABI v3 注意事项（v7.4 起）：
 #   - per-string KDF domain label、Path-A counter、configDigest 格式为 breaking changes；
