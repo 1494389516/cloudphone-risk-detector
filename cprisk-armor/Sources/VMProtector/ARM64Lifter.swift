@@ -26,14 +26,47 @@ public struct ARMLiftConfig: Sendable, Equatable {
 
 /// AArch64 → VMIR lifter (build-time). Unrecognized patterns become `rawRegion`
 /// (raw-word passthrough = semantic loss; see `VMLogicalOp.rawRegion`).
-/// Lifting stops after `config.maxInstructions` (default 24 in the pass) —
-/// longer functions are truncated and the remainder is NOT virtualized.
+/// Bounded prologue scans and whole-symbol metadata have separate termination rules.
 public struct ARM64Lifter: Sendable {
+    private static let vmInstructionWidth: Int64 = 9
+
     public init() {}
 
     /// Legacy entry: lift until first RET (or max instructions), append `halt` if no RET.
     public func liftPrologue(bytes: Data, maxInstructions: Int = 24) -> [VMInstruction] {
         lift(bytes: bytes, config: ARMLiftConfig(maxInstructions: maxInstructions, termination: .atFirstRet))
+    }
+
+    /// Keep all return sites in the symbol. An external branch has no local
+    /// VM destination, so preserve its source word as metadata instead.
+    func liftSymbol(bytes: Data, fuseAddRolAcc: Bool) -> [VMInstruction] {
+        let config = ARMLiftConfig(
+            maxInstructions: bytes.count / 4,
+            termination: .atBufferEnd,
+            fuseAddRolAcc: fuseAddRolAcc
+        )
+        var code = lift(bytes: bytes, config: config)
+        let wordCount = bytes.count / 4
+        for index in code.indices {
+            let instruction = code[index]
+            let displacement: Int
+            switch instruction.op {
+            case .branchRel, .call:
+                displacement = Int(Int64(bitPattern: instruction.immediate) / Self.vmInstructionWidth)
+            case .branchCond:
+                // B.cond and CBZ/CBNZ both encode signed imm19 in bits 23:5.
+                let imm19 = UInt32(instruction.immediate) >> 5
+                displacement = Int(Int32(bitPattern: imm19 << 13) >> 13)
+            default:
+                continue
+            }
+            if !(0..<wordCount).contains(index + displacement) {
+                let word = readU32LE(bytes, index * 4)
+                code[index] = VMInstruction(op: .rawRegion, immediate: UInt64(word),
+                                            rawCategory: instruction.op == .branchCond ? .branchCond : .other)
+            }
+        }
+        return code
     }
 
     /// Lift AArch64 words from `bytes` according to `config`.
@@ -59,18 +92,6 @@ public struct ARM64Lifter: Sendable {
                 if config.termination == .atFirstRet {
                     break
                 }
-                continue
-            }
-
-            if offset + 8 <= bytes.count, let fused = tryFuseAdrpAdd(bytes: bytes, offset: offset) {
-                out.append(
-                    VMInstruction(
-                        op: .adrAdd,
-                        immediate: fused
-                    )
-                )
-                offset += 8
-                insnCount += 2
                 continue
             }
 
@@ -127,7 +148,7 @@ public struct ARM64Lifter: Sendable {
             return VMInstruction(op: logImm, immediate: UInt64(insn))
         }
         if isCompareLike(insn) {
-            return VMInstruction(op: .branchCond, immediate: UInt64(insn))
+            return VMInstruction(op: .rawRegion, immediate: UInt64(insn), rawCategory: .other)
         }
         if isADDImm64(insn) {
             return VMInstruction(op: .addLane, immediate: UInt64(insn))
@@ -153,8 +174,11 @@ public struct ARM64Lifter: Sendable {
         if isCSEL(insn) || isCSETAlias(insn) {
             return VMInstruction(op: .condSelect, immediate: UInt64(insn))
         }
-        if isCBZCBNZ(insn) || isBCond(insn) || isTBZTBNZ(insn) {
+        if isCBZCBNZ(insn) || isBCond(insn) {
             return VMInstruction(op: .branchCond, immediate: UInt64(insn))
+        }
+        if isTBZTBNZ(insn) {
+            return VMInstruction(op: .rawRegion, immediate: UInt64(insn), rawCategory: .branchTest)
         }
         if isLoadStoreBasic(insn) {
             return VMInstruction(op: .loadStore, immediate: UInt64(insn))
@@ -181,8 +205,8 @@ public struct ARM64Lifter: Sendable {
     /// AArch64 unconditional `B` / `BL`: signed imm26 counts 32-bit words; VM mirrors one AArch64 word per VM instruction → ×9 bytes.
     private static func vmByteDeltaFromUnconditionalBranch(_ insn: UInt32) -> UInt64 {
         let imm26 = insn & 0x03FF_FFFF
-        let sext = Int32(bitPattern: (imm26 << 6) >> 6)
-        let delta = Int64(sext) * 9
+        let sext = Int32(bitPattern: imm26 << 6) >> 6
+        let delta = Int64(sext) * vmInstructionWidth
         return UInt64(bitPattern: delta)
     }
 
@@ -195,19 +219,21 @@ public struct ARM64Lifter: Sendable {
     }
 
     private func readU32LE(_ data: Data, _ offset: Int) -> UInt32 {
-        UInt32(data[offset])
-            | (UInt32(data[offset + 1]) << 8)
-            | (UInt32(data[offset + 2]) << 16)
-            | (UInt32(data[offset + 3]) << 24)
+        let start = data.startIndex + offset
+        return UInt32(data[start])
+            | (UInt32(data[start + 1]) << 8)
+            | (UInt32(data[start + 2]) << 16)
+            | (UInt32(data[start + 3]) << 24)
     }
 
     private func isRET(_ insn: UInt32) -> Bool {
         (insn & 0xFFFF_FC1F) == 0xD65F_0000 || insn == 0xD65F_03C0
     }
 
-    private func tryFuseAdrpAdd(bytes: Data, offset: Int) -> UInt64? {
-        let adrp = readU32LE(bytes, offset)
-        let add = readU32LE(bytes, offset + 4)
+    private func tryFuseAdrpAdd(first: VMInstruction, second: VMInstruction) -> VMInstruction? {
+        guard first.op == .adrAdd, second.op == .addLane else { return nil }
+        let adrp = UInt32(first.immediate)
+        let add = UInt32(second.immediate)
         guard isADRP(adrp), isADDImm64(add) else { return nil }
         let addShift = (add >> 22) & 0x3
         guard addShift == 0 || addShift == 1 else { return nil }
@@ -215,27 +241,38 @@ public struct ARM64Lifter: Sendable {
         let addRn = (add >> 5) & 31
         let addRd = add & 31
         guard adrpRd == addRn, adrpRd == addRd else { return nil }
-        return UInt64(adrp) | (UInt64(add) << 32)
+        return VMInstruction(op: .adrAdd, immediate: first.immediate | (second.immediate << 32))
     }
 
     private func fuseSuperInstructions(
         _ instructions: [VMInstruction],
         enableAddRolAccFusion: Bool
     ) -> [VMInstruction] {
-        guard enableAddRolAccFusion else { return instructions }
         guard instructions.count >= 2 else { return instructions }
+        // Branch offsets count source words. Keep a one-to-one layout for
+        // the entire symbol, including pairs targeted by a later back edge.
+        guard !instructions.contains(where: {
+            $0.op == .branchRel || $0.op == .call || $0.op == .branchCond ||
+                $0.op == .branchInd || $0.rawCategory == .branchTest
+        }) else { return instructions }
         var fused: [VMInstruction] = []
         fused.reserveCapacity(instructions.count)
         var index = 0
-        while index < instructions.count {
-            if index + 1 < instructions.count,
-               let merged = tryFuseAddRolAcc(first: instructions[index], second: instructions[index + 1]) {
+        while index + 1 < instructions.count {
+            let first = instructions[index]
+            let second = instructions[index + 1]
+            let merged = tryFuseAdrpAdd(first: first, second: second)
+                ?? (enableAddRolAccFusion ? tryFuseAddRolAcc(first: first, second: second) : nil)
+            if let merged {
                 fused.append(merged)
                 index += 2
                 continue
             }
             fused.append(instructions[index])
             index += 1
+        }
+        if index < instructions.count {
+            fused.append(instructions[index])
         }
         return fused
     }
@@ -368,7 +405,7 @@ public struct ARM64Lifter: Sendable {
     }
 
     private func isCBZCBNZ(_ insn: UInt32) -> Bool {
-        (insn & 0x7F00_0000) == 0x3400_0000
+        (insn & 0x7E00_0000) == 0x3400_0000
     }
 
     private func isBCond(_ insn: UInt32) -> Bool {

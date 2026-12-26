@@ -1,29 +1,9 @@
 import Foundation
 import MachOKit
 
-// ══════════════════════════════════════════════════════════════════════════
-// PASS 13 (VMProtector) IS NOT A DELIVERABLE SECURITY PROMISE
-// ══════════════════════════════════════════════════════════════════════════
-// Do NOT count Pass 13 in any security commitment, release checklist, or
-// “protected” claim. The CLI (`cprisk-armor/main.swift`) hard-fails any run
-// that enables Pass 13, including `--all`, until an ABI-preserving
-// lifter/runtime exists. Anything this file emits today is metadata /
-// best-effort bytecode, not effective code protection.
-//
-// Known semantic gaps (do not hand-wave these away):
-//  1. LIFT CAP — the lifter stops after 24 instructions per function
-//     (`ARMLiftConfig(maxInstructions: 24)`) and appends `halt` when no
-//     RET was reached. The tail of any longer function is NOT lifted and
-//     NOT virtualized.
-//  2. RAWREGION SEMANTIC LOSS — any AArch64 word the lifter does not
-//     understand becomes `rawRegion` (raw-word passthrough). The
-//     interpreter replays the word without understanding it: flags,
-//     memory effects, and control flow of those words are NOT modeled.
-//     `rawRegion` must never be counted as virtualization coverage.
-//  3. NO ABI BRIDGE — the entry trampoline (`VMPatchRewriter`) carries a
-//     function-ID only. There is no argument/return marshalling and no
-//     calling-convention bridge for arbitrary native functions.
-// ══════════════════════════════════════════════════════════════════════════
+// Partial policies emit metadata for each symbol. Native replacement stays
+// disabled: the VM takes a function ID, returns a folded accumulator, and
+// does not model arbitrary ARM64 register, flag or memory effects.
 
 // MARK: - Policy (YAML subset)
 
@@ -448,10 +428,23 @@ public final class VMProtectorPass: ArmorPass {
 
         let textStart = Int(textSection.offset)
         let textVMStart = textSection.address
-        let textVMEnd = textSection.address + textSection.size
+        let (textVMEnd, overflow) = textVMStart.addingReportingOverflow(textSection.size)
+        guard !overflow else { throw MachOError.invalidData("Invalid __text address range") }
 
         let symbols = try file.readSymbols()
-        let sortedTextAddrs = Self.sortedTextSymbolAddresses(symbols: symbols, textVMStart: textVMStart, textVMEnd: textVMEnd)
+        guard let dataRanges = file.dataInCodeFileRanges() else {
+            throw MachOError.invalidData("Malformed LC_DATA_IN_CODE")
+        }
+        // A stripped local function can still have a linker-recorded start.
+        var starts = Set<UInt64>()
+        if file.loadCommands.contains(where: { $0.cmd == LoadCommand.LC_FUNCTION_STARTS }),
+           let text = try file.segment(named: "__TEXT") {
+            starts.formUnion(try file.functionStarts(base: text.vmAddress))
+        }
+        for symbol in symbols where symbol.nlist.typeField == Nlist64Entry.N_SECT {
+            starts.insert(symbol.nlist.n_value)
+        }
+        let sortedTextAddrs = starts.filter { (textVMStart..<textVMEnd).contains($0) }.sorted()
 
         let targets = Set(policy.full + policy.partial)
         guard !targets.isEmpty else {
@@ -508,11 +501,6 @@ public final class VMProtectorPass: ArmorPass {
             opcodeKeystreamMaterial: seedNonZero ^ 0x0BC0_4D45_4D4D_3258,
             antiSymbolicHeavy: policy.hardening.antiSymbolicHeavy
         )
-        let liftConfig = ARMLiftConfig(
-            maxInstructions: 24,
-            termination: .atFirstRet,
-            fuseAddRolAcc: policy.hardening.fuseAddRolAcc
-        )
         let lifter = ARM64Lifter()
         let emitter = VMBytecodeEmitter()
 
@@ -524,7 +512,7 @@ public final class VMProtectorPass: ArmorPass {
         var partialEmitted = 0
         var unresolved = 0
         var details: [String] = [
-            "PASS 13 IS NOT A DELIVERABLE SECURITY PROMISE (see file header): lift capped at 24 insns/function, rawRegion = semantic loss, trampoline = function-ID only",
+            "Pass 13: partial metadata only, native replacement disabled",
             "policy: \(policyURL.path)",
             "version: \(policy.version)",
             "full=\(policy.full.count) partial=\(policy.partial.count) never=\(policy.never.count)",
@@ -568,9 +556,9 @@ public final class VMProtectorPass: ArmorPass {
             }
 
             let nextVMA = Self.nextSymbolAddress(after: entryVMA, sorted: sortedTextAddrs, end: textVMEnd)
-            let functionSize = Int(nextVMA - entryVMA)
-            guard functionSize > 0 else {
-                details.append("[skip] \(symbolName): invalid size")
+            guard let functionSize = Int(exactly: nextVMA - entryVMA),
+                  functionSize > 0, entryVMA.isMultiple(of: 4), functionSize.isMultiple(of: 4) else {
+                details.append("[skip] \(symbolName): invalid ARM64 instruction range")
                 unresolved += 1
                 continue
             }
@@ -580,18 +568,24 @@ public final class VMProtectorPass: ArmorPass {
                 unresolved += 1
                 continue
             }
-            let entryFileOff = Int(entryFileOffU)
-            let readLen = min(functionSize, 256)
-            guard entryFileOff + readLen <= file.data.count else {
+            guard let entryFileOff = Int(exactly: entryFileOffU),
+                  entryFileOff <= file.data.count - functionSize else {
                 details.append("[skip] \(symbolName): read out of bounds")
                 unresolved += 1
                 continue
             }
 
-            let rawSlice = Data(file.data[entryFileOff..<(entryFileOff + readLen)])
+            let range = entryFileOff..<(entryFileOff + functionSize)
+            // Removing literals would shift branch destinations, so skip this symbol.
+            if dataRanges.contains(where: { $0.overlaps(range) }) {
+                details.append("[skip] \(symbolName): overlaps LC_DATA_IN_CODE")
+                unresolved += 1
+                continue
+            }
+            let rawSlice = file.data[range]
             let tierCode: VMBytecodeFormat.TierCode = tier == .full ? .full : .partial
             let fnId = VMFunctionId.mixed(symbol: symbolName, buildSeed: seedNonZero)
-            let lifted = lifter.lift(bytes: rawSlice, config: liftConfig)
+            let lifted = lifter.liftSymbol(bytes: rawSlice, fuseAddRolAcc: policy.hardening.fuseAddRolAcc)
             let hardened = Self.rewriteProducerInstructions(
                 lifted,
                 functionId: fnId,
@@ -689,22 +683,24 @@ public final class VMProtectorPass: ArmorPass {
         let payloads = emitter.emit(programs: programs, opcodeTable: opcodeTable, options: m2Opts)
         let slackDispatch = Self.vmpSlackMaterial(config: config, seed: seedNonZero, role: 0xD1)
         let slackBytecode = Self.vmpSlackMaterial(config: config, seed: seedNonZero, role: 0xB2)
-        _ = try file.addOrUpdateSection(
-            segment: VMBytecodeFormat.sectionSegment,
-            section: VMBytecodeFormat.dispatchSection,
-            content: payloads.dispatch,
-            align: 4,
-            flags: 0,
-            slackPadding: .keyedPseudorandom(material: slackDispatch)
-        )
-        _ = try file.addOrUpdateSection(
-            segment: VMBytecodeFormat.sectionSegment,
-            section: VMBytecodeFormat.bytecodeSection,
-            content: payloads.bytecode,
-            align: 4,
-            flags: 0,
-            slackPadding: .keyedPseudorandom(material: slackBytecode)
-        )
+        try file.withRollbackOnError {
+            _ = try file.addOrUpdateSection(
+                segment: VMBytecodeFormat.sectionSegment,
+                section: VMBytecodeFormat.dispatchSection,
+                content: payloads.dispatch,
+                align: 4,
+                flags: 0,
+                slackPadding: .keyedPseudorandom(material: slackDispatch)
+            )
+            _ = try file.addOrUpdateSection(
+                segment: VMBytecodeFormat.sectionSegment,
+                section: VMBytecodeFormat.bytecodeSection,
+                content: payloads.bytecode,
+                align: 4,
+                flags: 0,
+                slackPadding: .keyedPseudorandom(material: slackBytecode)
+            )
+        }
 
         details.append(
             "section \(VMBytecodeFormat.sectionSegment),\(VMBytecodeFormat.dispatchSection): \(payloads.dispatch.count) bytes"
@@ -742,17 +738,6 @@ public final class VMProtectorPass: ArmorPass {
             grandParent.appendingPathComponent("vmp_policy.yaml")
         ]
         return candidates.first { fm.fileExists(atPath: $0.path) }
-    }
-
-    private static func sortedTextSymbolAddresses(symbols: [SymbolEntry], textVMStart: UInt64, textVMEnd: UInt64) -> [UInt64] {
-        var addresses = Set<UInt64>()
-        for symbol in symbols {
-            guard symbol.nlist.typeField == Nlist64Entry.N_SECT else { continue }
-            let vm = symbol.nlist.n_value
-            guard vm >= textVMStart, vm < textVMEnd else { continue }
-            addresses.insert(vm)
-        }
-        return addresses.sorted()
     }
 
     private static func nextSymbolAddress(after entry: UInt64, sorted: [UInt64], end: UInt64) -> UInt64 {

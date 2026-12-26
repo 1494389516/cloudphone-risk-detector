@@ -191,12 +191,9 @@ func printUsage() {
       SwiftPM (Release only): CPRISK_ENABLE_SWIFT_METADATA_CONVERGENCE=1 enables -disable-reflection-metadata
         and -disable-reflection-names in Package.swift (stronger than minimal; test before shipping).
 
-    Pass 13 (VMProtector) — DISABLED / NOT A DELIVERABLE SECURITY PROMISE:
-      Any run that enables Pass 13 (including --all) hard-fails with an explicit
-      error. Do not count Pass 13 in security commitments. Known gaps: the
-      lifter stops after 24 instructions per function, unrecognized words
-      become rawRegion passthrough (semantic loss), and the entry trampoline
-      carries a function-ID only (no ABI bridge for native arguments).
+    Pass 13 (VMProtector) — disabled:
+      The library emits partial metadata only. The VM lacks a native calling
+      convention bridge and full ARM64 instruction semantics.
 
     Pass 13 (VMProtector) — choosing --input (when it is re-enabled):
       Pass 13 resolves policy names from vmp_policy.yaml by matching the Mach-O symbol table. If the
@@ -363,7 +360,7 @@ let verbose = options.verbose
 let enabledPasses: Set<Int> = options.allPasses ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] : options.passes
 
 if enabledPasses.isEmpty {
-    fputs("Error: no passes enabled. Use --all or --passN flags.\n", stderr)
+    fputs("Error: no passes enabled. Select individual passes from --pass1 through --pass12.\n", stderr)
     exit(2)
 }
 
@@ -376,13 +373,13 @@ if enabledPasses.contains(13) {
 // Pass 3 consumes the split lanes emitted by Pass 4.
 if enabledPasses.contains(3) && !enabledPasses.contains(4) {
     fputs("Error: --pass3 (Data Segment Encryption) requires --pass4 (Integrity Anchor).\n", stderr)
-    fputs("Enable both with --pass3 --pass4 or use --all.\n", stderr)
+    fputs("Enable both with --pass3 --pass4.\n", stderr)
     exit(1)
 }
 
 if enabledPasses.contains(12) && !enabledPasses.contains(4) {
     fputs("Error: --pass12 requires --pass4 (Integrity Anchor).\n", stderr)
-    fputs("Enable both with --pass12 --pass4 or use --all.\n", stderr)
+    fputs("Enable both with --pass12 --pass4.\n", stderr)
     exit(1)
 }
 

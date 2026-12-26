@@ -267,7 +267,7 @@ final class ControlFlowBinaryRewriter {
 
         let functionStarts = Self.functionStartVMAddresses(in: file)
         // Malformed authoritative metadata must not enable weaker scanning.
-        guard let dataInCodeRanges = Self.dataInCodeFileRanges(in: file) else { return [] }
+        guard let dataInCodeRanges = file.dataInCodeFileRanges() else { return [] }
 
         let slotCount = textSize / 4
         for slotIndex in 0..<slotCount {
@@ -309,7 +309,7 @@ final class ControlFlowBinaryRewriter {
                 continue
             }
             // (2) Data-in-code ranges hold data, not instructions.
-            if dataInCodeRanges.contains(where: { $0.0 < fileOffset + 4 && $0.1 > actualFileOffset }) {
+            if dataInCodeRanges.contains(where: { $0.overlaps(actualFileOffset..<(fileOffset + 4)) }) {
                 continue
             }
             // (3) Frame-size sanity: imm7 (bits 20–15) is a signed scaled
@@ -391,42 +391,6 @@ final class ControlFlowBinaryRewriter {
         }
         // A non-empty table must end with a zero delta, never a partial list.
         return []
-    }
-
-    /// `LC_DATA_IN_CODE` ranges as (fileOffset, fileOffsetEnd) pairs. Bytes in
-    /// these ranges are data (jump tables / literals) embedded in `__text`.
-    /// Returns nil for malformed metadata, disabling heuristic rewriting.
-    private static func dataInCodeFileRanges(in file: MachOFile) -> [(Int, Int)]? {
-        let commands = file.loadCommands.filter { $0.cmd == 0x29 }
-        guard let command = commands.first else { return [] }
-        guard commands.count == 1, command.cmdSize == 16,
-              let cmdOff = Int(exactly: command.offset), cmdOff <= file.data.count,
-              file.data.count - cmdOff >= 16,
-              let dataOff = try? file.readUInt32(at: cmdOff + 8),
-              let dataSize = try? file.readUInt32(at: cmdOff + 12) else {
-            return nil
-        }
-        let start = Int(dataOff), end = Int(dataOff) + Int(dataSize)
-        guard start <= file.data.count, end <= file.data.count, end >= start,
-              (end - start) % 8 == 0 else {
-            return nil
-        }
-        var ranges: [(Int, Int)] = []
-        var pos = start
-        while pos + 8 <= end {
-            guard let off = try? file.data.readUInt32LE(at: pos) else {
-                return nil
-            }
-            // u16 length at pos+4 (no shared readUInt16LE helper in this file).
-            guard pos + 6 <= file.data.count else { return nil }
-            let len = UInt16(file.data[pos + 4]) | (UInt16(file.data[pos + 5]) << 8)
-            guard Int(off) <= file.data.count, Int(len) <= file.data.count - Int(off) else { return nil }
-            if len > 0 {
-                ranges.append((Int(off), Int(off) + Int(len)))
-            }
-            pos += 8
-        }
-        return ranges
     }
 
     /// Heuristic only: does this word plausibly END a function (i.e. sit
