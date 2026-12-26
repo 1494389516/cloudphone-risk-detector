@@ -67,7 +67,7 @@ public final class RiskDetectionService {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // 与 iOS 一致：始终加密落盘（AES-GCM，密钥在 Keychain）。
         // 加密失败（如无可用密钥）时返回 nil，绝不回退为明文 `.json` 落盘。
-        let filename = "risk-\(iso8601Now()).bin"
+        let filename = CPRiskReportFile.filename(encrypted: true)
         let url = dir.appendingPathComponent(filename)
         do {
             let encrypted = try report.encryptedData()
@@ -260,9 +260,4 @@ public final class RiskDetectionService {
         CPRiskKit.registeredProviderIDs()
     }
 
-    private func iso8601Now() -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: Date())
-    }
 }

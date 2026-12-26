@@ -41,6 +41,9 @@ public enum RiskReportStorage {
       }
     #endif
 
+    #if os(iOS)
+    return try CPRiskStore.shared.directoryURL()
+    #else
     let fileManager = FileManager.default
     let base = resolveBaseDirectory(
       applicationSupportDirectories: fileManager.urls(
@@ -49,6 +52,7 @@ public enum RiskReportStorage {
       temporaryDirectory: fileManager.temporaryDirectory
     )
     return base.appendingPathComponent("reports", isDirectory: true)
+    #endif
   }
 
   public static func list() -> [StoredRiskReport] {
@@ -61,20 +65,21 @@ public enum RiskReportStorage {
     guard
       let items = try? fm.contentsOfDirectory(
         at: dir,
-        includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+        includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
         options: [.skipsHiddenFiles]
       )
     else { return [] }
 
     let out: [StoredRiskReport] = items.compactMap { url in
-      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-      let bytes = Int64(values?.fileSize ?? 0)
+      guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]),
+            values.isRegularFile == true else { return nil }
+      let bytes = Int64(values.fileSize ?? 0)
       let name = url.lastPathComponent
-      if name.hasSuffix(".meta.json") { return nil }
+      guard CPRiskReportFile.isReport(name) else { return nil }
       return StoredRiskReport(
         path: url.path,
         filename: name,
-        modifiedAt: values?.contentModificationDate,
+        modifiedAt: values.contentModificationDate,
         bytes: bytes,
         isEncrypted: !name.hasSuffix(".json")
       )
@@ -127,15 +132,47 @@ public enum RiskReportStorage {
   }
 
   public static func delete(atPath path: String) -> Bool {
-    let meta = RiskReportSummaryIO.metaPath(forReportPath: path)
-    _ = try? FileManager.default.removeItem(atPath: meta)
-    return (try? FileManager.default.removeItem(atPath: path)) != nil
+    let report = URL(fileURLWithPath: path)
+    guard CPRiskReportFile.isReport(report.lastPathComponent),
+          isRegularFile(report),
+          (try? FileManager.default.removeItem(at: report)) != nil else { return false }
+    let meta = URL(fileURLWithPath: RiskReportSummaryIO.metaPath(forReportPath: path))
+    if isRegularFile(meta) {
+      try? FileManager.default.removeItem(at: meta)
+    }
+    return true
+  }
+
+  private static func isRegularFile(_ url: URL) -> Bool {
+    (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+  }
+
+  private static func orphanedSummaries() -> [URL] {
+    let fm = FileManager.default
+    guard let dir = try? reportsDirectoryURL(),
+          let files = try? fm.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]
+          ) else { return [] }
+    let suffix = ".meta.json"
+    return files.filter { url in
+      let name = url.lastPathComponent
+      guard name.hasSuffix(suffix), isRegularFile(url) else { return false }
+      let reportName = String(name.dropLast(suffix.count))
+      return CPRiskReportFile.isReport(reportName)
+        && !fm.fileExists(atPath: dir.appendingPathComponent(reportName).path)
+    }
+  }
+
+  public static var hasOrphanedSummaries: Bool {
+    !orphanedSummaries().isEmpty
   }
 
   public static func deleteAll() {
-    let items = list()
-    for i in items {
-      _ = delete(atPath: i.path)
+    for report in list() {
+      _ = delete(atPath: report.path)
+    }
+    for summary in orphanedSummaries() {
+      try? FileManager.default.removeItem(at: summary)
     }
   }
 }

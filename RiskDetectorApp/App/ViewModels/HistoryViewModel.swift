@@ -68,11 +68,13 @@ public class HistoryViewModel: ObservableObject {
     // MARK: - Published State
     @Published public var items: [HistoryItem] = []
     @Published public var isLoading: Bool = false
+    @Published public private(set) var hasOrphanedSummaries = false
 
     // Detail sheet
     @Published public var selectedDTO: RiskReportDTO?
     @Published public var selectedItem: HistoryItem?
     @Published public var showDetail: Bool = false
+    @Published public var showReadError = false
 
     public init() {}
 
@@ -85,6 +87,7 @@ public class HistoryViewModel: ObservableObject {
         #if canImport(CloudPhoneRiskAppCore)
         let summaries = RiskReportStorage.listSummaries()
         items = summaries.map { HistoryItem(stored: $0.report, summary: $0.summary) }
+        hasOrphanedSummaries = items.isEmpty && RiskReportStorage.hasOrphanedSummaries
         #elseif DEBUG
         // 仅 DEBUG 预览用 mock：虚构的报告列表，绝不能在 Release 中出现，
         // 否则用户会看到不存在的“历史报告”，且 mock 摘要可能被误当作
@@ -99,15 +102,20 @@ public class HistoryViewModel: ObservableObject {
 
     /// 加载详情 DTO（点击列表项时调用）
     public func loadDetail(for item: HistoryItem) {
-        selectedItem = item
+        showReadError = false
 
         #if canImport(CloudPhoneRiskAppCore)
-        if let dto = RiskReportStorage.loadDTO(atPath: item.id) {
-            selectedDTO = dto
-            showDetail = true
+        guard let dto = RiskReportStorage.loadDTO(atPath: item.id) else {
+            dismissDetail()
+            showReadError = true
+            return
         }
+        selectedItem = item
+        selectedDTO = dto
+        showDetail = true
         #else
         // Mock
+        selectedItem = item
         selectedDTO = nil
         showDetail = true
         #endif
@@ -119,6 +127,11 @@ public class HistoryViewModel: ObservableObject {
         guard RiskReportStorage.delete(atPath: item.id) else { return }
         #endif
         items.removeAll { $0.id == item.id }
+        #if canImport(CloudPhoneRiskAppCore)
+        if items.isEmpty {
+            hasOrphanedSummaries = RiskReportStorage.hasOrphanedSummaries
+        }
+        #endif
     }
 
     /// 删除（配合 List 的 onDelete）
