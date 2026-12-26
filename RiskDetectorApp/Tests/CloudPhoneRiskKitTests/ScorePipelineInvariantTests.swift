@@ -1,45 +1,51 @@
 import XCTest
 @testable import CloudPhoneRiskKit
 
-/// 分数管道不变量测试
-///
-/// 保证 finalScore 计算路径的边界行为：
-/// - finalScore 始终在 [0, 100] 内
-/// - 负 challengeOffset 不会导致负 finalScore 被误判为 .critical
-/// - InternalRiskLevel.from(score:) 分类正确
-/// - ChallengeResultStore 偏移范围约束有效
+extension RiskContext {
+    static func fixture(isJailbroken: Bool = false, vpnActive: Bool = false) -> RiskContext {
+        RiskContext(
+            device: DeviceFingerprint(
+                systemName: "iOS", systemVersion: "17.0", model: "iPhone", localizedModel: "iPhone",
+                identifierForVendor: "TEST-UUID-1234", localeIdentifier: "zh_CN",
+                timeZoneIdentifier: "Asia/Shanghai", timeZoneOffsetSeconds: 28800,
+                screenWidth: 1179, screenHeight: 2556, screenScale: 3.0,
+                hardwareMachine: "iPhone15,3", hardwareModel: "D73AP",
+                isSimulator: false, kernelBuild: "21A360"
+            ),
+            deviceID: "test-device-id",
+            network: NetworkSignals(
+                interfaceType: InterfaceTypeSignal(value: "wifi", method: "NWPathMonitor"),
+                isExpensive: false,
+                isConstrained: false,
+                vpn: DetectionSignal(
+                    detected: vpnActive, method: "ifaddrs_prefix",
+                    evidence: vpnActive ? ["utun0"] : nil, confidence: .weak
+                ),
+                proxy: DetectionSignal(
+                    detected: false, method: "CFNetworkCopySystemProxySettings",
+                    evidence: nil, confidence: .weak
+                )
+            ),
+            behavior: BehaviorSignals(
+                touch: TouchMetrics(
+                    sampleCount: 20, tapCount: 10, swipeCount: 5,
+                    coordinateSpread: 50, intervalCV: 0.35, averageLinearity: 0.95,
+                    forceVariance: nil, majorRadiusVariance: nil, swipeSpeedCV: nil
+                ),
+                motion: MotionMetrics(sampleCount: 100, stillnessRatio: 0.3, motionEnergy: 0.5),
+                touchMotionCorrelation: 0.5
+            ),
+            jailbreak: DetectionResult(
+                isJailbroken: isJailbroken,
+                confidence: isJailbroken ? 90 : 0,
+                detectedMethods: isJailbroken ? ["file:test_path"] : [],
+                details: isJailbroken ? "jailbreak_detected" : "clean"
+            )
+        )
+    }
+}
+
 final class ScorePipelineInvariantTests: XCTestCase {
-
-    // MARK: - InternalRiskLevel.from(score:) 范围分类
-
-    func testInternalRiskLevelLowRange() {
-        // [0, 30) → .low
-        XCTAssertEqual(InternalRiskLevel.from(score: 0), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: 15), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: 29.9), .low)
-    }
-
-    func testInternalRiskLevelMediumRange() {
-        // [30, 55) → .medium
-        XCTAssertEqual(InternalRiskLevel.from(score: 30), .medium)
-        XCTAssertEqual(InternalRiskLevel.from(score: 42), .medium)
-        XCTAssertEqual(InternalRiskLevel.from(score: 54.9), .medium)
-    }
-
-    func testInternalRiskLevelHighRange() {
-        // [55, 80) → .high
-        XCTAssertEqual(InternalRiskLevel.from(score: 55), .high)
-        XCTAssertEqual(InternalRiskLevel.from(score: 67), .high)
-        XCTAssertEqual(InternalRiskLevel.from(score: 79.9), .high)
-    }
-
-    func testInternalRiskLevelCriticalRange() {
-        // [80, 100] → .critical
-        XCTAssertEqual(InternalRiskLevel.from(score: 80), .critical)
-        XCTAssertEqual(InternalRiskLevel.from(score: 90), .critical)
-        XCTAssertEqual(InternalRiskLevel.from(score: 100), .critical)
-    }
-
     /// 无效分数（NaN/负/无穷）：guard 提前返回 .low，避免误判
     func testInternalRiskLevelInvalidScoreReturnsLow() {
         XCTAssertEqual(InternalRiskLevel.from(score: -1), .low)
@@ -51,64 +57,28 @@ final class ScorePipelineInvariantTests: XCTestCase {
 
     // MARK: - ChallengeResultStore 偏移范围约束
 
-    func testChallengeResultStoreClipsPositiveOverflow() {
+    func testChallengeResultStoreClampsAndConsumesOnce() {
         let store = ChallengeResultStore.shared
-        store.apply(result: ChallengeVerificationResult(
-            challengeId: "test-pos",
-            passed: true,
-            adjustedScore: 150.0  // 超出上界
-        ))
-        let offset = store.consumeScoreOffset()
-        XCTAssertNotNil(offset)
-        XCTAssertEqual(offset!, 100.0, accuracy: 0.001)
+        for (adjusted, expected) in [(150.0, 100.0), (-200.0, -100.0)] {
+            store.apply(result: ChallengeVerificationResult(challengeId: "clamp", passed: true, adjustedScore: adjusted))
+            XCTAssertEqual(store.consumeScoreOffset() ?? .nan, expected, accuracy: 0.001)
+            XCTAssertNil(store.consumeScoreOffset())
+        }
+        store.apply(result: ChallengeVerificationResult(challengeId: "nil", passed: true, adjustedScore: nil))
+        XCTAssertNil(store.consumeScoreOffset())
     }
 
-    func testChallengeResultStoreClipsNegativeUnderflow() {
-        let store = ChallengeResultStore.shared
-        store.apply(result: ChallengeVerificationResult(
-            challengeId: "test-neg",
-            passed: false,
-            adjustedScore: -200.0  // 超出下界
-        ))
-        let offset = store.consumeScoreOffset()
-        XCTAssertNotNil(offset)
-        XCTAssertEqual(offset!, -100.0, accuracy: 0.001)
-    }
-
-    func testChallengeResultStoreNilAdjustedScore() {
-        let store = ChallengeResultStore.shared
-        store.apply(result: ChallengeVerificationResult(
-            challengeId: "test-nil",
-            passed: true,
-            adjustedScore: nil
-        ))
-        let offset = store.consumeScoreOffset()
-        XCTAssertNil(offset)
-    }
-
-    func testChallengeResultStoreOneTimeConsumption() {
-        let store = ChallengeResultStore.shared
-        store.apply(result: ChallengeVerificationResult(
-            challengeId: "test-once",
-            passed: true,
-            adjustedScore: 30.0
-        ))
-        let first = store.consumeScoreOffset()
-        let second = store.consumeScoreOffset()
-        XCTAssertNotNil(first)
-        XCTAssertNil(second, "consumeScoreOffset 应一次性消费，第二次调用应返回 nil")
-    }
-
-    // MARK: - finalScore [0, 100] 不变量
+    // MARK: - finalScore 分级边界
 
     func testFinalScoreExactThresholdBoundaries() {
-        // 验证 finalScore=30 / 55 / 80 的分类精确边界
+        XCTAssertEqual(InternalRiskLevel.from(score: 0), .low)
         XCTAssertEqual(InternalRiskLevel.from(score: 29.999), .low)
         XCTAssertEqual(InternalRiskLevel.from(score: 30.0), .medium)
         XCTAssertEqual(InternalRiskLevel.from(score: 54.999), .medium)
         XCTAssertEqual(InternalRiskLevel.from(score: 55.0), .high)
         XCTAssertEqual(InternalRiskLevel.from(score: 79.999), .high)
         XCTAssertEqual(InternalRiskLevel.from(score: 80.0), .critical)
+        XCTAssertEqual(InternalRiskLevel.from(score: 100), .critical)
     }
 
     // MARK: - 基准判定
@@ -116,7 +86,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
     func testCleanDeviceIsAllowedInEveryScenario() {
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
         for scenario in [RiskScenario.default, .login, .register, .payment, .accountChange] {
-            let verdict = engine.evaluate(context: TestFixtures.makeRiskContext(), scenario: scenario)
+            let verdict = engine.evaluate(context: RiskContext.fixture(), scenario: scenario)
             XCTAssertEqual(verdict.internalLevel, .low, scenario.identifier)
             XCTAssertEqual(verdict.internalAction, .allow, scenario.identifier)
         }
@@ -124,44 +94,24 @@ final class ScorePipelineInvariantTests: XCTestCase {
 
     func testJailbrokenDeviceIsBlockedInEveryScenario() {
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(isJailbroken: true, jailbreakConfidence: 90)
+        let context = RiskContext.fixture(isJailbroken: true)
         for scenario in [RiskScenario.default, .login, .register, .payment, .accountChange] {
             let verdict = engine.evaluate(context: context, scenario: scenario)
             XCTAssertEqual(verdict.internalAction, .block, scenario.identifier)
+            XCTAssertLessThanOrEqual(verdict.score, 100, scenario.identifier)
         }
     }
 
-    // MARK: - RiskDetectionEngine 端到端 finalScore 范围
-
-    func testEngineScoreAlwaysInRange() {
-        let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(isJailbroken: true, jailbreakConfidence: 90)
-        let verdict = engine.evaluate(context: context)
-        XCTAssertGreaterThanOrEqual(verdict.score, 0, "engine.evaluate score 不得小于 0")
-        XCTAssertLessThanOrEqual(verdict.score, 100, "engine.evaluate score 不得大于 100")
-    }
-
     func testEngineEscalatesActionsWithoutTouchFootprint() {
-        let touch = TestFixtures.makeTouchMetrics(
-            sampleCount: 0,
-            tapCount: 0,
-            swipeCount: 0,
-            coordinateSpread: nil,
-            intervalCV: nil,
-            averageLinearity: nil
-        )
-        let behavior = BehaviorSignals(
-            touch: touch,
-            motion: MotionMetrics(sampleCount: 0, stillnessRatio: nil, motionEnergy: nil),
-            touchMotionCorrelation: nil,
+        var context = RiskContext.fixture()
+        context.behavior = BehaviorSignals(
+            touch: TouchMetrics(
+                sampleCount: 0, tapCount: 0, swipeCount: 0,
+                coordinateSpread: nil, intervalCV: nil, averageLinearity: nil,
+                forceVariance: nil, majorRadiusVariance: nil, swipeSpeedCV: nil
+            ),
+            motion: .empty,
             actionCount: 12
-        )
-        let context = RiskContext(
-            device: TestFixtures.makeDeviceFingerprint(),
-            deviceID: "test-device-id",
-            network: TestFixtures.makeNetworkSignals(),
-            behavior: behavior,
-            jailbreak: TestFixtures.makeDetectionResult()
         )
 
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
@@ -187,7 +137,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
         ))
 
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext()
+        let context = RiskContext.fixture()
         let verdict = engine.evaluate(context: context)
 
         XCTAssertGreaterThanOrEqual(verdict.score, 0, "负 challengeOffset 不得使 score 为负")
@@ -217,7 +167,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
         )
 
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext()
+        let context = RiskContext.fixture()
         let verdict = engine.evaluate(context: context, extraSignals: [criticalSignal])
 
         // criticalSignalMinWeights 下限生效后，score 应显著高于 weightHint=1 的原始值
@@ -256,7 +206,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
         )
 
         let engine = RiskDetectionEngine(policy: enginePolicy, enableLogging: false)
-        let context = TestFixtures.makeRiskContext()
+        let context = RiskContext.fixture()
         let verdict = engine.evaluate(context: context, extraSignals: [dummySignal])
 
         // 修复前：adjustedScore = max(rawScore, 50) → 至少 50
@@ -290,7 +240,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
         )
 
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext()
+        let context = RiskContext.fixture()
         // 故意将行为信号放在 tampered 信号之前，验证排序不依赖输入顺序
         let verdict = engine.evaluate(
             context: context,
@@ -321,7 +271,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
             scenarioPolicies: [.login: scenarioPolicy]
         )
         let engine = RiskDetectionEngine(policy: enginePolicy, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(isJailbroken: false, jailbreakConfidence: 0)
+        let context = RiskContext.fixture()
         let criticalSignal = RiskSignal(
             id: "rop_chain_detected",
             category: ObfuscatedConstants.categoryAntiTamper,
@@ -351,7 +301,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
             scenarioPolicies: [.default: scenarioPolicy]
         )
         let engine = RiskDetectionEngine(policy: enginePolicy, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(isJailbroken: false)
+        let context = RiskContext.fixture()
         let highSignal = RiskSignal(
             id: "rop_chain_detected",
             category: ObfuscatedConstants.categoryAntiTamper,
@@ -371,11 +321,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
         let scenarioPolicy = ScenarioPolicy.general
         let enginePolicy = EnginePolicy(scenarioPolicies: [.default: scenarioPolicy])
         let engine = RiskDetectionEngine(policy: enginePolicy, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(
-            isJailbroken: false,
-            jailbreakConfidence: 0,
-            vpnActive: true
-        )
+        let context = RiskContext.fixture(vpnActive: true)
         let s1 = RiskSignal(
             id: "frida_thread_anomaly",
             category: ObfuscatedConstants.categoryAntiTamper,
@@ -440,7 +386,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
             policy: EnginePolicy(scenarioPolicies: [.default: scenarioPolicy]),
             enableLogging: false
         )
-        let context = TestFixtures.makeRiskContext(isJailbroken: false, jailbreakConfidence: 0)
+        let context = RiskContext.fixture()
         let signals = [
             RiskSignal(
                 id: "gpu_virtual",
@@ -471,7 +417,7 @@ final class ScorePipelineInvariantTests: XCTestCase {
 
     func testMultipleHardSignalsAccumulateWithDiminishingReturns() {
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = TestFixtures.makeRiskContext(isJailbroken: false, jailbreakConfidence: 0)
+        let context = RiskContext.fixture()
         let signals = [
             RiskSignal(
                 id: "gpu_virtual",
