@@ -100,7 +100,11 @@ final class Pass13Tests: XCTestCase {
         try checkPartialPass(bytecodeCapacity: 128)
     }
 
-    private func checkPartialPass(bytecodeCapacity: Int) throws {
+    func testInlineLiteralIsNotDecodedAsReturn() throws {
+        try checkPartialPass(bytecodeCapacity: 4096, inlineData: true)
+    }
+
+    private func checkPartialPass(bytecodeCapacity: Int, inlineData: Bool = false) throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -109,11 +113,13 @@ final class Pass13Tests: XCTestCase {
         let policy = dir.appendingPathComponent("policy.yaml")
         try """
         .text
+        .p2align 2
         .globl _main
         _main:
             cbz x0, Lsecond
             mov x0, #1
             ret
+            \(inlineData ? ".data_region\n.long 0xd65f03c0\n.end_data_region" : "")
         Lsecond:
             .rept 70
             nop
@@ -127,6 +133,8 @@ final class Pass13Tests: XCTestCase {
             .space 4096
         .section __DATA,__swift5_mdirt
             .space \(bytecodeCapacity)
+        .section __DATA,__fixture
+            .space 8
         """.write(to: source, atomically: true, encoding: .utf8)
         let clang = Process()
         clang.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
@@ -136,8 +144,23 @@ final class Pass13Tests: XCTestCase {
         XCTAssertEqual(clang.terminationStatus, 0)
 
         let file = try MachOFile(url: binary)
-        let original = file.data
         let text = try XCTUnwrap(file.section(segment: "__TEXT", section: "__text"))
+        if inlineData {
+            // ld-prime can discard .data_region when linking the executable.
+            // Supply the missing entry for the literal immediately after RET.
+            let command = try XCTUnwrap(file.loadCommands.first { $0.cmd == LoadCommand.LC_DATA_IN_CODE })
+            let offset = Int(command.offset)
+            if try file.readUInt32(at: offset + 12) == 0 {
+                let table = try XCTUnwrap(file.section(segment: "__DATA", section: "__fixture"))
+                let main = try XCTUnwrap(file.readSymbols().first { $0.name == "_main" })
+                let entry = try XCTUnwrap(file.fileOffset(forVMAddress: main.nlist.n_value))
+                try file.writeUInt32(UInt32(entry) + 12, at: Int(table.offset))
+                try file.writeUInt32(0x00010004, at: Int(table.offset) + 4) // length 4, DICE_KIND_DATA
+                try file.writeUInt32(table.offset, at: offset + 8)
+                try file.writeUInt32(8, at: offset + 12)
+            }
+        }
+        let original = file.data
         let pass = VMProtectorPass(policyFilePath: policy.path)
         let config = PassConfig(buildSeed: 42)
         try "version: 1\nfunctions:\n  full:\n    - _main\n".write(to: policy, atomically: true, encoding: .utf8)
@@ -160,6 +183,13 @@ final class Pass13Tests: XCTestCase {
             return
         }
         let result = try pass.execute(on: file, config: config)
+        if inlineData {
+            XCTAssertEqual(result.metrics["vmp.unresolved"], 1)
+            XCTAssertEqual(result.metrics["vmp.partial_emitted"], 0)
+            XCTAssertTrue(result.details.contains { $0.contains("LC_DATA_IN_CODE") })
+            XCTAssertTrue(file.data == original)
+            return
+        }
         XCTAssertEqual(result.metrics["vmp.partial_emitted"], 1)
         XCTAssertEqual(result.metrics["vmp.full_patched"], 0)
         XCTAssertEqual(try text.readContent(from: file.data), try text.readContent(from: original))

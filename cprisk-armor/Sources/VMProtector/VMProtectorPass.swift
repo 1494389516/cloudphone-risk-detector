@@ -432,6 +432,9 @@ public final class VMProtectorPass: ArmorPass {
         guard !overflow else { throw MachOError.invalidData("Invalid __text address range") }
 
         let symbols = try file.readSymbols()
+        guard let dataRanges = file.dataInCodeFileRanges() else {
+            throw MachOError.invalidData("Malformed LC_DATA_IN_CODE")
+        }
         // A stripped local function can still have a linker-recorded start.
         var starts = Set<UInt64>()
         if file.loadCommands.contains(where: { $0.cmd == LoadCommand.LC_FUNCTION_STARTS }),
@@ -572,7 +575,14 @@ public final class VMProtectorPass: ArmorPass {
                 continue
             }
 
-            let rawSlice = file.data[entryFileOff..<(entryFileOff + functionSize)]
+            let range = entryFileOff..<(entryFileOff + functionSize)
+            // Removing literals would shift branch destinations, so skip this symbol.
+            if dataRanges.contains(where: { $0.overlaps(range) }) {
+                details.append("[skip] \(symbolName): overlaps LC_DATA_IN_CODE")
+                unresolved += 1
+                continue
+            }
+            let rawSlice = file.data[range]
             let tierCode: VMBytecodeFormat.TierCode = tier == .full ? .full : .partial
             let fnId = VMFunctionId.mixed(symbol: symbolName, buildSeed: seedNonZero)
             let lifted = lifter.liftSymbol(bytes: rawSlice, fuseAddRolAcc: policy.hardening.fuseAddRolAcc)

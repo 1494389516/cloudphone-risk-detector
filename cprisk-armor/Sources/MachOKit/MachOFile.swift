@@ -344,6 +344,28 @@ public final class MachOFile {
         }
     }
 
+    /// File ranges occupied by embedded literals and jump tables. A malformed
+    /// table cannot safely distinguish instructions from data.
+    package func dataInCodeFileRanges() -> [Range<Int>]? {
+        let commands = loadCommands.filter { $0.cmd == LoadCommand.LC_DATA_IN_CODE }
+        guard let command = commands.first else { return [] }
+        guard commands.count == 1, command.cmdSize == 16,
+              let start = try? readUInt32(at: Int(command.offset) + 8),
+              let size = try? readUInt32(at: Int(command.offset) + 12),
+              size.isMultiple(of: 8), Int(start) <= data.count - Int(size) else { return nil }
+
+        var ranges: [Range<Int>] = []
+        for pos in stride(from: Int(start), to: Int(start) + Int(size), by: 8) {
+            guard let offset = try? readUInt32(at: pos) else { return nil }
+            let length = Int(data[pos + 4]) | (Int(data[pos + 5]) << 8)
+            guard Int(offset) <= data.count - length else { return nil }
+            if length > 0 {
+                ranges.append(Int(offset)..<(Int(offset) + length))
+            }
+        }
+        return ranges
+    }
+
     public func segment(named name: String) throws -> Segment? {
         try segments().first { $0.name == name }
     }
