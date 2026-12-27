@@ -40,6 +40,6 @@ def decision_event(request):
     if type(occurred_ms) is not int: raise ValueError('occurred_at_ms must be integer milliseconds')
     event['ts_ms']=occurred_ms
     event['ts']=occurred_ms//1000
-    event['report_ids']=request['sdk_report_ids']
+    event['report_ids']=request['sdk_report_ids'].copy()
     event['decision_request_id']=request['request_id']
     return event
