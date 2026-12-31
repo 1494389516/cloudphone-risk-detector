@@ -32,52 +32,6 @@ final class SecureBuffer {
     }
 }
 
-/// 敏感字符串封装，使用完毕后自动清零。适用于解密后的明文、临时密钥等。
-final class SecureString {
-    private var bytes: [UInt8]
-
-    init(_ string: String) {
-        self.bytes = Array(string.utf8)
-    }
-
-    func use<T>(_ block: (String) -> T) -> T {
-        let result = bytes.withUnsafeBufferPointer { buf -> T in
-            let str = String(decoding: buf, as: UTF8.self)
-            return block(str)
-        }
-        secureZero(&bytes)
-        return result
-    }
-
-    /// Provides direct access to the raw UTF-8 bytes without creating a String copy.
-    func useBytes<T>(_ block: (UnsafeBufferPointer<UInt8>) -> T) -> T {
-        let result = bytes.withUnsafeBufferPointer { block($0) }
-        secureZero(&bytes)
-        return result
-    }
-
-    /// 常量时间比较，避免通过时序泄露
-    func secureCompare(with other: String) -> Bool {
-        let otherBytes = Array(other.utf8)
-        let maxLen = max(bytes.count, otherBytes.count)
-        guard maxLen > 0 else { return bytes.count == otherBytes.count }
-        // Fold length mismatch into accumulator to avoid early-return timing leak
-        var acc: UInt8 = bytes.count == otherBytes.count ? 0 : 1
-        for i in 0..<maxLen {
-            let a: UInt8 = i < bytes.count ? bytes[i] : 0
-            let b: UInt8 = i < otherBytes.count ? otherBytes[i] : 0
-            acc |= a ^ b
-        }
-        return acc == 0
-    }
-
-    var count: Int { bytes.count }
-
-    deinit {
-        secureZero(&bytes)
-    }
-}
-
 private func secureZero(_ buffer: inout [UInt8]) {
     buffer.withUnsafeMutableBytes { ptr in
         guard let base = ptr.baseAddress else { return }

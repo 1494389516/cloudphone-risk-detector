@@ -726,12 +726,3 @@ public enum HistoryAnomalyType: String, Codable, Sendable {
     /// 异常地理位置
     case unusualLocation
 }
-
-// MARK: - 风险上下文扩展（内部使用）
-
-/// 隐式的 RiskContext 结构，用于编译
-private struct HistoryRiskContext {
-    var device: DeviceFingerprint
-    var network: NetworkSignals
-    var jailbreak: DetectionResult
-}

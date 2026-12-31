@@ -48,7 +48,6 @@
 		186A392EB5C3F2E9582C362B /* TaskPortAuditDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EBAD7CADD9C11A0337A5D6D /* TaskPortAuditDetector.swift */; };
 		19D0379317C8987C7542A9E8 /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B67D7976F4D26E6EDD823758 /* CFNetwork.framework */; };
 		1AC8EABDB0C8EAD037089A41 /* cprisk_signal_probe.c in Sources */ = {isa = PBXBuildFile; fileRef = E8FD9EDBE87605CDBAF11A76 /* cprisk_signal_probe.c */; };
-		1B4B397F9423F47F95DFDEB4 /* PathRandomizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 138481D112BED0EA9C5192F1 /* PathRandomizer.swift */; };
 		1B740D2FBD8D0D43ED202BCD /* CoreLocation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6ECF49E84B30BFCFCD67891D /* CoreLocation.framework */; };
 		1C8CE09EEC592152C08392A7 /* JSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F5F3016D660CE99009E56CE /* JSON.swift */; };
 		1F65C906B6C1959BC29E9A08 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 122C65B018F0F048EB3D21A5 /* Security.framework */; };
@@ -133,7 +132,6 @@
 		5CCB84D7DC86A944D48215AC /* cprisk_vm_oph_basic.c in Sources */ = {isa = PBXBuildFile; fileRef = 3E28AFF1DBC724A7AE8C12DA /* cprisk_vm_oph_basic.c */; };
 		5CD5501C2C0350BCEE908FEE /* AppAttestSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C89D2CD04773DFE362AED74 /* AppAttestSigner.swift */; };
 		5E6124DE497BC217F73E8A22 /* CFFRuntimeSalt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0709E7035301563C5676BA6B /* CFFRuntimeSalt.swift */; };
-		5EF348B7A094C20979E5DA36 /* RiskScorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF48DC524C5A7052AD731BC /* RiskScorer.swift */; };
 		5F16D37AFAEB881265210F5F /* HistoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 698C3C44E735A10FF92C8983 /* HistoryViewModel.swift */; };
 		5F4401562EBCC1B255FEC7D3 /* HostileEnvironmentReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFA1F9D0D6DC3284BC571DC0 /* HostileEnvironmentReporter.swift */; };
 		5F964C2315971241F5F0EF3F /* MutationPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A08C0940E745D5F03CFD634 /* MutationPlanner.swift */; };
@@ -415,7 +413,6 @@
 		118EB77B088D98A208883122 /* RemoteConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConfig.swift; sourceTree = "<group>"; };
 		12030BF9ABE93008721C1366 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
 		122C65B018F0F048EB3D21A5 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
-		138481D112BED0EA9C5192F1 /* PathRandomizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathRandomizer.swift; sourceTree = "<group>"; };
 		13A8D838B75B0411B5428F64 /* LocalAssessmentAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAssessmentAdapter.swift; sourceTree = "<group>"; };
 		13BBEE909E42822B52CDC707 /* MIEPostureDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIEPostureDetector.swift; sourceTree = "<group>"; };
 		1773D59CFF138432A29FE979 /* GraphPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphPayload.swift; sourceTree = "<group>"; };
@@ -553,7 +550,6 @@
 		78754E4BFD178E5BDE064481 /* cprisk_header_restore.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cprisk_header_restore.c; sourceTree = "<group>"; };
 		79FA01ECF015809EA071846D /* TextSegmentIntegrityChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextSegmentIntegrityChecker.swift; sourceTree = "<group>"; };
 		7BA49EA76A6332A9D4F69108 /* cprisk_trust_hook_surface.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cprisk_trust_hook_surface.c; sourceTree = "<group>"; };
-		7BF48DC524C5A7052AD731BC /* RiskScorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiskScorer.swift; sourceTree = "<group>"; };
 		7CADFFA2F83EA30EB6D6C003 /* libCRiskCore.a */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = archive.ar; path = libCRiskCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		7D57C175E829F3B44BA788D0 /* FridaHeapDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FridaHeapDetector.swift; sourceTree = "<group>"; };
 		7E9DBEA312E387E76773BD51 /* cprisk_macho.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = cprisk_macho.h; sourceTree = "<group>"; };
@@ -828,7 +824,6 @@
 				A7E6D55A68269BCE4E5446E6 /* RiskConclusionSigner.swift */,
 				664B42BC3133E4502F179B91 /* RiskConfig.swift */,
 				4F054166973FF8107B4CDEE8 /* RiskReport.swift */,
-				7BF48DC524C5A7052AD731BC /* RiskScorer.swift */,
 				3BA95BB56D482BFDD40167DF /* RiskSignalProvider.swift */,
 				EC0FB95AA729115D8E5D3ECD /* RiskSignalVocabulary.swift */,
 				A795412F4B429E96455B7CF3 /* RiskSnapshot.swift */,
@@ -1125,7 +1120,6 @@
 				66971E07A62341BB73473F20 /* Mutex.swift */,
 				FF0D016AFBA08E014F44C1DB /* ObfuscatedJailbreakStrings.swift */,
 				932394FE4B8525CCB1A0EB9A /* ObfuscatedStrings.swift */,
-				138481D112BED0EA9C5192F1 /* PathRandomizer.swift */,
 				0862DA109E32F1522A40AE15 /* PayloadCrypto.swift */,
 				1C79A03BDEC18BA9EBC1A99D /* ProcessPathHelper.swift */,
 				73AD0F159D6DA55911AD1068 /* SecureBuffer.swift */,
@@ -1742,7 +1736,6 @@
 				65D88706EC0644374DD15BAE /* ObjCIMPDetector.swift in Sources */,
 				8CDCDEF729E928652BAD7405 /* ObjCSwizzleDetector.swift in Sources */,
 				EEC85CEDF7375D4AD9E0130B /* PACValidationDetector.swift in Sources */,
-				1B4B397F9423F47F95DFDEB4 /* PathRandomizer.swift in Sources */,
 				FC17F5B4C268A781ED6C6040 /* PayloadCrypto.swift in Sources */,
 				C1B4AD9ACE37509E301367DA /* PayloadFieldObfuscator.swift in Sources */,
 				EB01399D181CD8487D81A2F5 /* PhysicalSensorProbe.swift in Sources */,
@@ -1765,7 +1758,6 @@
 				3428C9F26856F5E0219924BE /* RiskHistoryActor.swift in Sources */,
 				BA53B922532358A3B6F87A42 /* RiskHistoryStore.swift in Sources */,
 				D68CD74446BABDE00D9A8DC9 /* RiskReport.swift in Sources */,
-				5EF348B7A094C20979E5DA36 /* RiskScorer.swift in Sources */,
 				869AC1CE34B5B76932955BBA /* RiskSignalProvider.swift in Sources */,
 				E5EB498D752C93FC00BC6DE3 /* RiskSignalVocabulary.swift in Sources */,
 				8D13217A82484899E0814E4E /* RiskSnapshot.swift in Sources */,
