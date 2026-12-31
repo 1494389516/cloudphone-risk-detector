@@ -16,6 +16,7 @@ final class MotionSampler {
     private var energySum = 0.0
     private var series: [MotionSample] = []
     private let seriesMax = 3600
+    private var decimator = MotionDecimator()
 
     private let minSnapshotInterval: TimeInterval = 5.0
     private var lastSnapshotTime: TimeInterval = 0
@@ -28,7 +29,7 @@ final class MotionSampler {
             return true
         }
         guard shouldStart, manager.isDeviceMotionAvailable else { return }
-        manager.deviceMotionUpdateInterval = 1.0 / 20.0
+        manager.deviceMotionUpdateInterval = 1.0 / MotionDecimator.scoringRate
         queue.qualityOfService = .utility
 
         manager.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
@@ -43,6 +44,12 @@ final class MotionSampler {
             zeroSensitiveBuffersLocked()
         }
         manager.stopDeviceMotionUpdates()
+    }
+
+    func setSequenceRecording(_ recording: Bool) {
+        lock.withLock { decimator.setRecording(recording) }
+        let rate = MotionDecimator.scoringRate * Double(recording ? MotionDecimator.recordingFactor : 1)
+        manager.deviceMotionUpdateInterval = 1.0 / rate
     }
 
     func snapshot() -> MotionMetrics {
@@ -109,10 +116,16 @@ final class MotionSampler {
 
     private func consume(motion: CMDeviceMotion) {
         let user = motion.userAcceleration
+        BehaviorSequenceRecorder.shared.recordMotion(.init(
+            timestamp: motion.timestamp,
+            accelerationX: user.x, accelerationY: user.y, accelerationZ: user.z,
+            rotationX: motion.rotationRate.x, rotationY: motion.rotationRate.y, rotationZ: motion.rotationRate.z,
+            gravityX: motion.gravity.x, gravityY: motion.gravity.y, gravityZ: motion.gravity.z
+        ))
         let magnitude = sqrt(user.x * user.x + user.y * user.y + user.z * user.z)
 
         lock.withLock {
-            guard started else { return }
+            guard started, decimator.shouldScore() else { return }
             sampleCount += 1
             energySum += magnitude
             if magnitude < 0.02 { stillCount += 1 }
@@ -136,6 +149,7 @@ final class MotionSampler {
     private init() {}
     func start() {}
     func stop() {}
+    func setSequenceRecording(_ recording: Bool) {}
     func clearSensitiveData() {}
     func snapshot() -> MotionMetrics { .empty }
     func snapshotAndReset() -> MotionMetrics { .empty }

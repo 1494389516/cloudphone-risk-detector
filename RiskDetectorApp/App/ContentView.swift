@@ -15,6 +15,8 @@ struct ContentView: View {
                 .tabItem { Label("检测", systemImage: "shield.checkered") }
             historyTab
                 .tabItem { Label("历史", systemImage: "clock.arrow.circlepath") }
+            BehaviorRecordingView()
+                .tabItem { Label("采集", systemImage: "hand.tap") }
             settingsTab
                 .tabItem { Label("设置", systemImage: "gearshape") }
         }
