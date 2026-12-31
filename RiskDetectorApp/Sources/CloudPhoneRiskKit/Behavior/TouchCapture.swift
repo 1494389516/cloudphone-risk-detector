@@ -40,8 +40,13 @@ final class TouchCapture {
         }
     }
 
+    var isStarted: Bool { lock.withLock { started } }
+
     func process(event: UIEvent) {
         guard let touches = event.allTouches, !touches.isEmpty else { return }
+        if BehaviorSequenceRecorder.shared.isRecording {
+            for touch in touches { recordSequence(touch: touch) }
+        }
         lock.withLock {
             guard started else { return }
             for touch in touches {
@@ -134,6 +139,28 @@ final class TouchCapture {
             memset(base, 0, byteCount)
         }
         array.removeAll(keepingCapacity: false)
+    }
+
+    private func recordSequence(touch: UITouch) {
+        let phase: BehaviorSequenceRecording.TouchPhase
+        switch touch.phase {
+        case .began: phase = .began
+        case .moved: phase = .moved
+        case .ended: phase = .ended
+        case .cancelled: phase = .cancelled
+        default: return
+        }
+        // 窗口坐标：控件坐标会随滚动内容移动，无法还原真实手指轨迹。
+        let point = touch.location(in: nil)
+        BehaviorSequenceRecorder.shared.recordTouch(
+            contact: ObjectIdentifier(touch),
+            phase: phase,
+            timestamp: touch.timestamp,
+            x: Double(point.x),
+            y: Double(point.y),
+            force: Double(touch.force),
+            majorRadius: Double(touch.majorRadius)
+        )
     }
 
     private func record(touch: UITouch) {

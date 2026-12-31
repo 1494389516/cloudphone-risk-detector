@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > 版本真相：当前代码 `Version.current` = **9.5.0**（`RiskDetectorApp/Sources/CloudPhoneRiskKit/Risk/RiskReport.swift`）。
 > 2026-10-04 之前记录的测试通过计数（如“385 测试全绿”）均为测试移除前的历史记录；原测试套件已移除，现有报告存储、风险评分、v3 签名和 Collector 上报的回归测试。
 
+## [Unreleased]
+
+### Added
+
+- `CPRiskKit.startBehaviorSequenceRecording` / `stopBehaviorSequenceRecording`：录制原始触摸和运动序列供离线训练，默认关闭，不影响评分和上报。Demo App 新增“采集”页，可按标签录制并导出 JSON。
+
 ## [9.5] - 2026-12-26
 
 > **Breaking**：`buildSecureReportEnvelope` 系列接口改为签发 v3（此前签发 v2a，未加固时为 v2d）。发布新版 SDK 前，服务端须先支持 v3 验签，见 [SERVER_V3_VERIFICATION.md](SERVER_V3_VERIFICATION.md)。使用 `textSegmentHashReference` 时，须为 `9.5.0` 下发新的参考哈希。

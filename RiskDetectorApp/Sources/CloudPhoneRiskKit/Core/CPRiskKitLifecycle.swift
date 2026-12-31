@@ -153,6 +153,7 @@ extension CPRiskKit {
         cprisk_stop_anti_debug_watchdog()
         resetArmorRuntime()
 #if canImport(UIKit)
+        _ = stopBehaviorSequenceRecording()
         motionSampler.stop()
         touchCapture.stop()
 #endif
