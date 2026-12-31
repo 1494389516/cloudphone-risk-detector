@@ -31,6 +31,8 @@ final class MotionSampler {
         guard shouldStart, manager.isDeviceMotionAvailable else { return }
         manager.deviceMotionUpdateInterval = 1.0 / MotionDecimator.scoringRate
         queue.qualityOfService = .utility
+        // 同一串行队列消费连续帧，避免并发回调颠倒采样顺序。
+        queue.maxConcurrentOperationCount = 1
 
         manager.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
             guard let self, let motion else { return }
@@ -48,7 +50,7 @@ final class MotionSampler {
 
     func setSequenceRecording(_ recording: Bool) {
         lock.withLock { decimator.setRecording(recording) }
-        let rate = MotionDecimator.scoringRate * Double(recording ? MotionDecimator.recordingFactor : 1)
+        let rate = recording ? Double(MotionDecimator.targetImuHz) : MotionDecimator.scoringRate
         manager.deviceMotionUpdateInterval = 1.0 / rate
     }
 

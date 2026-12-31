@@ -58,7 +58,7 @@
 		<string>x-apple-health</string>
 	</array>
     <key>NSMotionUsageDescription</key>
-    <string>用于检测设备行为模式</string>
+    <string>用于检测设备行为模式；手动开启采集后，记录加速度、重力和旋转速率供本地导出分析。</string>
     <key>NSFaceIDUsageDescription</key>
     <string>用于风控设备生物识别能力探测</string>
 </dict>
