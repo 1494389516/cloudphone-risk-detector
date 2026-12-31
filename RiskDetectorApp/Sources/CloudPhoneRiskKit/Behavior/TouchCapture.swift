@@ -154,12 +154,15 @@ final class TouchCapture {
         let point = touch.location(in: nil)
         BehaviorSequenceRecorder.shared.recordTouch(
             contact: ObjectIdentifier(touch),
+            window: touch.window.map { ObjectIdentifier($0) },
             phase: phase,
             timestamp: touch.timestamp,
             x: Double(point.x),
             y: Double(point.y),
             force: Double(touch.force),
-            majorRadius: Double(touch.majorRadius)
+            majorRadius: Double(touch.majorRadius),
+            maxForce: Double(touch.maximumPossibleForce),
+            radiusTolerance: Double(touch.majorRadiusTolerance)
         )
     }
 
