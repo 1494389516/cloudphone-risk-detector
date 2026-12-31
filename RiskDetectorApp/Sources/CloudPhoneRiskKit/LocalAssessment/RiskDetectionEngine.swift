@@ -8,7 +8,7 @@ import Foundation
 /// 1. **场景化**: 不同业务场景使用不同的风险阈值和权重
 /// 2. **可配置**: 所有阈值、权重、规则都可通过 Policy 配置
 /// 3. **可扩展**: 支持自定义信号提供者和决策树
-/// 4. **向后兼容**: 旧版 RiskScorer 已废弃（无调用方），本引擎为唯一主评分链路
+/// 4. **唯一主评分链路**: 所有评分均经由本引擎
 ///
 /// ## 使用示例
 /// ```swift
@@ -2321,45 +2321,6 @@ public struct BlindChallengeRule: Codable, Sendable {
         self.minDistinctRiskLayers = minDistinctRiskLayers
         self.requireCrossLayerInconsistency = requireCrossLayerInconsistency
         self.weight = weight
-    }
-}
-
-// MARK: - 向后兼容扩展
-extension RiskDetectionEngine {
-
-    /// 兼容旧版 RiskScorer 接口（RiskScorer 已废弃，本引擎为唯一主评分链路）
-    /// 使用默认场景和策略评估风险
-    func score(
-        context: RiskContext,
-        config: RiskConfig,
-        extraSignals: [RiskSignal] = []
-    ) -> RiskScoreReport {
-        // 将 RiskConfig 转换为 EnginePolicy
-        let policy = EnginePolicy(
-            enableNetworkSignals: config.enableNetworkSignals,
-            enableBehaviorDetection: config.enableBehaviorDetect,
-            enableDeviceFingerprint: true,
-            forceActionOnJailbreak: context.jailbreak.isJailbroken ? .block : nil
-        )
-
-        let engine = RiskDetectionEngine(policy: policy)
-        let verdict = engine.evaluate(
-            context: context,
-            scenario: .default,
-            extraSignals: extraSignals
-        )
-
-        return RiskScoreReport(
-            score: verdict.score,
-            isHighRisk: verdict.isHighRisk,
-            signals: verdict.signals,
-            summary: verdict.summary,
-            compressedDigest: verdict.compressedDigest,
-            mappingVersion: verdict.mappingVersion,
-            action: verdict.internalAction,
-            primaryReasons: verdict.primaryReasons,
-            decisionMetadata: verdict.decisionMetadata
-        )
     }
 }
 
