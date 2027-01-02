@@ -19,18 +19,17 @@ final class BehaviorSequenceRecorderTests: XCTestCase {
         )
     }
 
-    func testRecordsNothingUntilStarted() {
+    func testRecorderIgnoresInactiveTouchesAndDuplicateStarts() throws {
         let recorder = BehaviorSequenceRecorder()
         touch(recorder, Contact(), .began, at: 1)
         XCTAssertNil(recorder.stop(uptime: 2))
-    }
 
-    func testSecondStartDoesNotReplaceActiveRecording() {
-        let recorder = BehaviorSequenceRecorder()
-        XCTAssertTrue(recorder.start(label: "human", deviceTag: "a", device: device, uptime: 1))
-        XCTAssertFalse(recorder.start(label: "auto_clicker", deviceTag: "b", device: device, uptime: 2))
-        XCTAssertEqual(recorder.stop(uptime: 3)?.label, "human")
-        XCTAssertNil(recorder.stop(uptime: 4))
+        XCTAssertTrue(recorder.start(label: "human", deviceTag: "a", device: device, uptime: 3))
+        XCTAssertFalse(recorder.start(label: "auto_clicker", deviceTag: "b", device: device, uptime: 4))
+        let recording = try XCTUnwrap(recorder.stop(uptime: 5))
+        XCTAssertEqual(recording.label, "human")
+        XCTAssertTrue(recording.touches.isEmpty)
+        XCTAssertNil(recorder.stop(uptime: 6))
     }
 
     func testSeparatesFingersAndReusedTouchObjects() {

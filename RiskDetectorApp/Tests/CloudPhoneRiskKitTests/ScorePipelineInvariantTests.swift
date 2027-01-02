@@ -48,11 +48,9 @@ extension RiskContext {
 final class ScorePipelineInvariantTests: XCTestCase {
     /// 无效分数（NaN/负/无穷）：guard 提前返回 .low，避免误判
     func testInternalRiskLevelInvalidScoreReturnsLow() {
-        XCTAssertEqual(InternalRiskLevel.from(score: -1), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: -100), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: Double.nan), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: Double.infinity), .low)
-        XCTAssertEqual(InternalRiskLevel.from(score: -Double.infinity), .low)
+        for score in [-1, Double.nan, Double.infinity, -Double.infinity] {
+            XCTAssertEqual(InternalRiskLevel.from(score: score), .low, "score: \(score)")
+        }
     }
 
     // MARK: - ChallengeResultStore 偏移范围约束
@@ -83,22 +81,19 @@ final class ScorePipelineInvariantTests: XCTestCase {
 
     // MARK: - 基准判定
 
-    func testCleanDeviceIsAllowedInEveryScenario() {
+    func testDeviceBaselineInEveryScenario() {
         let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        for scenario in [RiskScenario.default, .login, .register, .payment, .accountChange] {
-            let verdict = engine.evaluate(context: RiskContext.fixture(), scenario: scenario)
-            XCTAssertEqual(verdict.internalLevel, .low, scenario.identifier)
-            XCTAssertEqual(verdict.internalAction, .allow, scenario.identifier)
-        }
-    }
+        let clean = RiskContext.fixture()
+        let jailbroken = RiskContext.fixture(isJailbroken: true)
+        for scenario in RiskScenario.allCases {
+            let baseline = engine.evaluate(context: clean, scenario: scenario)
+            let expected: RiskAction = scenario == .sensitiveAction ? .challenge : .allow
+            XCTAssertEqual(baseline.internalLevel, .low, scenario.identifier)
+            XCTAssertEqual(baseline.internalAction, expected, scenario.identifier)
 
-    func testJailbrokenDeviceIsBlockedInEveryScenario() {
-        let engine = RiskDetectionEngine(policy: .default, enableLogging: false)
-        let context = RiskContext.fixture(isJailbroken: true)
-        for scenario in [RiskScenario.default, .login, .register, .payment, .accountChange] {
-            let verdict = engine.evaluate(context: context, scenario: scenario)
-            XCTAssertEqual(verdict.internalAction, .block, scenario.identifier)
-            XCTAssertLessThanOrEqual(verdict.score, 100, scenario.identifier)
+            let blocked = engine.evaluate(context: jailbroken, scenario: scenario)
+            XCTAssertEqual(blocked.internalAction, .block, scenario.identifier)
+            XCTAssertLessThanOrEqual(blocked.score, 100, scenario.identifier)
         }
     }
 
