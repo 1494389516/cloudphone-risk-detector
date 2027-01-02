@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CPRiskKit.startBehaviorSequenceRecording` / `stopBehaviorSequenceRecording`：录制原始触摸和运动序列供离线训练，默认关闭，不影响评分和上报。Demo App 新增“采集”页，可按标签录制并导出 JSON。
 
+### Fixed
+
+- 配置了远程配置地址但尚未成功拉取时，评估不再因配置年龄为无穷大而崩溃，`remote_config_stale` 的 `age_seconds` 改为 `unknown`。
+- 回退到本地默认配置时清除上次拉取时间，不再把默认配置当作新配置。
+
 ## [9.5] - 2026-12-26
 
 > **Breaking**：`buildSecureReportEnvelope` 系列接口改为签发 v3（此前签发 v2a，未加固时为 v2d）。发布新版 SDK 前，服务端须先支持 v3 验签，见 [SERVER_V3_VERIFICATION.md](SERVER_V3_VERIFICATION.md)。使用 `textSegmentHashReference` 时，须为 `9.5.0` 下发新的参考哈希。

@@ -48,6 +48,15 @@ public final class RemoteConfigProvider: @unchecked Sendable {
         }
     }
 
+    /// Preserve the unknown-age state without trapping on infinity or an
+    /// out-of-range value when emitting logs and risk-signal evidence.
+    internal var configAgeSecondsForDiagnostics: String {
+        guard let seconds = Int(exactly: configAge.rounded(.towardZero)) else {
+            return "unknown"
+        }
+        return String(seconds)
+    }
+
     public init(
         configURL: URL,
         updateInterval: TimeInterval = 3600,
@@ -105,10 +114,7 @@ public final class RemoteConfigProvider: @unchecked Sendable {
 
     public func reloadCachedConfigTrustState() {
         if let cached = cache.load(), !cached.isExpired(duration: cacheValidityDuration) {
-            applyConfig(Self.releaseHardenedConfig(cached.config))
-            lock.withLock {
-                _lastSuccessfulFetchTime = cached.cachedAt
-            }
+            applyConfig(Self.releaseHardenedConfig(cached.config), fetchedAt: cached.cachedAt)
         } else {
             applyConfig(fallbackConfig)
         }
@@ -198,13 +204,12 @@ public final class RemoteConfigProvider: @unchecked Sendable {
 
             do {
                 let config = Self.releaseHardenedConfig(try self.parseAndValidate(data: data))
-                self.applyConfig(config)
+                self.applyConfig(config, fetchedAt: Date().timeIntervalSince1970)
                 let verifiedByServer = ConfigSignatureVerifier.isConfigured && verification.isValid
                 if !verifiedByServer {
                     Logger.log("remote_config: server signing key not configured, cache entry will be marked unverified")
                 }
                 self.cache.save(config, verifiedByServer: verifiedByServer)
-                self.lock.withLock { self._lastSuccessfulFetchTime = Date().timeIntervalSince1970 }
                 self.notifyUpdate(config)
                 self.recordSuccess()
                 completion(.success(config))
@@ -303,9 +308,12 @@ public final class RemoteConfigProvider: @unchecked Sendable {
         return config
     }
 
-    private func applyConfig(_ config: RemoteConfig) {
+    private func applyConfig(_ config: RemoteConfig, fetchedAt: TimeInterval = 0) {
         lock.withLock {
             _currentConfig = config
+            // A local fallback has no successful fetch timestamp. Publish the
+            // config and its freshness together so an old timestamp cannot leak.
+            _lastSuccessfulFetchTime = fetchedAt
         }
     }
 
@@ -355,7 +363,7 @@ public final class RemoteConfigProvider: @unchecked Sendable {
                         if case .failure(let error) = result {
                             Logger.log("remote_config.periodic_update failed: \(error.localizedDescription)")
                             if self.isConfigStale {
-                                Logger.log("remote_config: config is stale (age=\(Int(self.configAge))s), falling back to default")
+                                Logger.log("remote_config: config is stale (age_seconds=\(self.configAgeSecondsForDiagnostics)), falling back to default")
                                 self.reloadCachedConfigTrustState()
                             }
                         }
