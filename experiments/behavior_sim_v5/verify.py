@@ -1,7 +1,6 @@
-"""Recompute the public v5 tables; optionally check counts against local scores."""
+"""Compute v5 synthetic session metrics; use --work to verify against local scores."""
 
 import argparse
-import csv
 import json
 from pathlib import Path
 
@@ -18,14 +17,30 @@ OUTCOMES = ("human", "risk", "unknown")
 SESSIONS = 80
 
 
-def read_counts(report):
-    block = report.split("```csv\n", 1)[1].split("```", 1)[0]
+# Paired old/new false-positive counts in DELAYS order, then three-way outcomes
+# on the base cohort. Each model seed uses the same 80 simulated human sessions.
+COUNTS = {
+    ("id", 101): (0,0, 0,0, 0,0, 0,0, 5,0, 5,0, 3,0, 54,0,26),
+    ("id", 202): (0,0, 0,0, 0,0, 0,0, 4,0, 4,0, 3,0, 54,0,26),
+    ("id", 303): (0,0, 0,0, 0,0, 0,0, 5,3, 6,1, 3,0, 54,0,26),
+    ("id", 404): (0,1, 0,1, 0,0, 0,1, 4,1, 4,1, 2,0, 54,0,26),
+    ("id", 505): (0,0, 0,0, 0,0, 0,0, 4,0, 5,0, 4,0, 54,0,26),
+    ("ood", 101): (2,7, 3,7, 3,6, 5,6, 28,5, 23,5, 22,5, 22,3,55),
+    ("ood", 202): (3,7, 3,7, 3,6, 5,6, 28,6, 21,6, 19,6, 22,3,55),
+    ("ood", 303): (3,7, 3,7, 3,7, 5,7, 28,6, 21,7, 20,6, 22,2,56),
+    ("ood", 404): (3,8, 3,8, 3,7, 5,7, 25,7, 23,6, 20,7, 22,4,54),
+    ("ood", 505): (4,7, 3,7, 3,7, 5,6, 25,6, 21,6, 21,6, 22,3,55),
+}
+
+
+def read_counts():
+    columns = [f"{kind}_{ms}" for ms in DELAYS for kind in ("old", "new")]
+    columns.extend(OUTCOMES)
     counts = {}
-    for row in csv.DictReader(block.splitlines()):
-        key = row.pop("split"), int(row.pop("seed"))
-        values = {name: int(value) for name, value in row.items()}
-        if key in counts or any(not 0 <= n <= SESSIONS for n in values.values()):
-            raise ValueError(f"Duplicate or invalid counts: {key}")
+    for key, row in COUNTS.items():
+        if len(row) != len(columns) or any(not 0 <= n <= SESSIONS for n in row):
+            raise ValueError(f"Invalid counts: {key}")
+        values = dict(zip(columns, row))
         if sum(values[name] for name in OUTCOMES) != SESSIONS:
             raise ValueError(f"Incorrect three-way denominator: {key}")
         counts[key] = values
@@ -69,30 +84,24 @@ def check_scores(work, counts):
     print("All per-seed counts match the original predictions.")
 
 
-def verify_tables(report, counts):
+def print_metrics(counts):
     def rate(split, *columns):
         total = sum(counts[split, seed][col] for seed in SEEDS for col in columns)
         return f"{total / (SESSIONS * len(SEEDS)):.2%}"
 
-    def check_row(label, cells):
-        row = "| " + " | ".join([label, *cells]) + " |"
-        if row not in report.splitlines():
-            raise ValueError(f"Missing or inconsistent report row: {row}")
-        print(row)
-
-    for delay in DELAYS:
-        check_row(str(delay), [rate(s, f"{k}_{delay}") for s in SPLITS for k in ("old", "new")])
     for split in SPLITS:
-        rates = [rate(split, name) for name in OUTCOMES]
-        check_row(split.upper(), rates + [rate(split, "human", "risk")])
+        for delay in DELAYS:
+            old = rate(split, f"old_{delay}")
+            new = rate(split, f"new_{delay}")
+            print(f"{split.upper()} {delay:3d} ms FPR: {old} -> {new}")
+        print(f"{split.upper()} coverage: {rate(split, 'human', 'risk')}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, help="Original v5 prediction directory")
     args = parser.parse_args()
-    report = Path(__file__).with_name("README.md").read_text(encoding="utf-8")
-    counts = read_counts(report)
+    counts = read_counts()
     if args.work:
         check_scores(args.work, counts)
-    verify_tables(report, counts)
+    print_metrics(counts)

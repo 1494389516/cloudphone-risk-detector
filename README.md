@@ -21,7 +21,7 @@
 ## 目录
 
 - [项目速览](#项目速览)
-- [行为仿真 v5：跨设备误报率与三态覆盖率（报告与复算脚本）](experiments/behavior_sim_v5/README.md)
+- [行为仿真 v5：跨设备指标复算脚本](experiments/behavior_sim_v5/verify.py)
 - [9.5 更新](#95-更新)
 - [集成方式](#集成方式)
 - [架构总览](#架构总览)
